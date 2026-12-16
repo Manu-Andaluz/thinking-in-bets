@@ -8,6 +8,12 @@ The first release focuses on **Standard Bets**: record a belief, define mutually
 
 Backcasting and other mental models are future work. They may use their own visual forms within the same broader decision environment.
 
+## Run locally
+
+Install Rust, then run `cargo run` from the project directory and open [http://127.0.0.1:3000](http://127.0.0.1:3000). Set `THINKING_BETS_ADDRESS` to change the listening address.
+
+The current app lets you create and visualize a Standard Bet. Saving and reopening bets with SQLite is tracked separately in MVP-002.
+
 ## Project docs
 
 - [AI assistant instructions](AGENTS.md) — ticket-first workflow and project delivery requirements.

@@ -1,6 +1,6 @@
 # MVP-001: Create and visualize a Standard Bet
 
-**Status:** Backlog
+**Status:** Done
 **Type:** Feature
 
 ## User story
@@ -21,3 +21,10 @@ As Manuel, I want to record a belief, possible outcomes, and the probability of 
 - Conditional or deeper branches.
 - Recording the actual outcome or scoring the forecast.
 - Backcasting and other mental models.
+
+## Completion notes
+
+- Added a Rust HTTP server and a responsive browser interface for entering a belief and two or more mutually exclusive outcomes.
+- The interface explains incomplete or invalid probability totals, disables visualization until the probabilities total 100%, and shows a one-level tree with each outcome's probability.
+- Saving and reopening bets remain in MVP-002; SQLite will be introduced with that persistence work.
+- Verified with `cargo fmt --check`, `cargo check`, `git diff --check`, a JavaScript syntax check, and a local HTTP smoke check for the home page, health endpoint, and 404 response.

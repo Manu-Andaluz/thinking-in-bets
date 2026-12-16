@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f4f0">
+  <title>Thinking Bets</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172b2a;
+      --muted: #667674;
+      --line: #dce3df;
+      --paper: #fbfcf9;
+      --canvas: #f3f4ef;
+      --green: #235c4b;
+      --green-dark: #173d34;
+      --mint: #d9e9df;
+      --orange: #bd6639;
+      --shadow: 0 22px 70px rgb(31 53 46 / 8%);
+      font-family: "Avenir Next", Avenir, "Segoe UI", sans-serif;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      min-width: 320px;
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse at 86% 1%, rgb(207 225 212 / 42%), transparent 36rem),
+        var(--canvas);
+    }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    .shell { max-width: 1280px; margin: 0 auto; padding: 0 36px 48px; }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 82px;
+      border-bottom: 1px solid rgb(89 116 103 / 18%);
+    }
+    .brand { display: flex; align-items: center; gap: 11px; font-size: 15px; font-weight: 700; letter-spacing: -.02em; }
+    .brand-mark {
+      display: grid;
+      width: 31px;
+      height: 31px;
+      place-items: center;
+      color: #eff6f0;
+      background: var(--green-dark);
+      border-radius: 50% 50% 50% 12px;
+      transform: rotate(-8deg);
+    }
+    .brand-mark svg { transform: rotate(8deg); }
+    .model-tag { color: var(--muted); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+    main { padding-top: 54px; }
+    .intro { max-width: 680px; margin: 0 auto 34px; text-align: center; animation: rise .45s ease both; }
+    .eyebrow { color: var(--green); font-size: 11px; font-weight: 750; letter-spacing: .15em; text-transform: uppercase; }
+    h1 { margin: 11px 0 9px; font-family: Georgia, "Times New Roman", serif; font-size: clamp(34px, 5vw, 51px); font-weight: 400; letter-spacing: -.045em; line-height: 1.08; }
+    .intro p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(310px, .84fr) minmax(440px, 1.16fr);
+      min-height: 530px;
+      overflow: hidden;
+      background: var(--paper);
+      border: 1px solid rgb(71 104 87 / 12%);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      animation: rise .55s .05s ease both;
+    }
+    .editor { padding: 30px 30px 26px; border-right: 1px solid var(--line); }
+    .panel-heading { display: flex; align-items: center; gap: 11px; margin-bottom: 27px; }
+    .step { display: grid; width: 29px; height: 29px; place-items: center; color: var(--green); background: #e9f1eb; border-radius: 9px; font-family: Georgia, serif; font-size: 15px; }
+    h2 { margin: 0; font-family: Georgia, serif; font-size: 20px; font-weight: 400; letter-spacing: -.02em; }
+    .field-label, .outcome-label { display: block; margin-bottom: 8px; color: #425754; font-size: 12px; font-weight: 700; }
+    textarea, .outcome-input, .probability-input {
+      width: 100%;
+      color: var(--ink);
+      background: #fff;
+      border: 1px solid #d7dfda;
+      outline: 0;
+      transition: border-color .18s, box-shadow .18s, background .18s;
+    }
+    textarea:focus, input:focus { border-color: #588773; box-shadow: 0 0 0 3px rgb(88 135 115 / 13%); }
+    textarea { min-height: 82px; padding: 12px 13px; resize: vertical; border-radius: 9px; font-size: 14px; line-height: 1.5; }
+    textarea::placeholder, input::placeholder { color: #a0aaa4; }
+    .hint { margin: 7px 0 25px; color: #83908a; font-size: 11px; line-height: 1.45; }
+    .outcome-hint { margin: -3px 0 12px; }
+    .outcome-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 9px; }
+    .outcome-head .field-label { margin: 0; }
+    .columns { display: grid; grid-template-columns: 1fr 91px 30px; gap: 8px; margin-bottom: 6px; color: #89948f; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+    .columns span:nth-child(2) { text-align: center; }
+    .outcome-list { display: grid; gap: 8px; }
+    .outcome-row { display: grid; grid-template-columns: 1fr 91px 30px; gap: 8px; align-items: center; animation: row-in .2s ease both; }
+    .outcome-input, .probability-input { height: 39px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
+    .probability-wrap { position: relative; }
+    .probability-input { padding-right: 24px; text-align: right; font-variant-numeric: tabular-nums; }
+    .percent { position: absolute; top: 12px; right: 9px; color: #89948f; font-size: 11px; pointer-events: none; }
+    .remove-button { display: grid; width: 30px; height: 30px; place-items: center; color: #83908a; background: transparent; border: 0; border-radius: 7px; }
+    .remove-button:hover:not(:disabled) { color: #9d492e; background: #f9eee8; }
+    .remove-button:disabled { cursor: not-allowed; opacity: .32; }
+    .add-button { display: inline-flex; align-items: center; gap: 6px; margin: 11px 0 23px; padding: 0; color: var(--green); background: none; border: 0; font-size: 12px; font-weight: 700; }
+    .add-button:hover { color: var(--green-dark); }
+    .validation { display: flex; align-items: center; justify-content: space-between; min-height: 39px; margin-bottom: 13px; padding: 0 11px; color: #70533a; background: #fbf2e7; border-radius: 7px; font-size: 11px; }
+    .validation.valid { color: #315f48; background: #ebf4eb; }
+    .validation strong { font-variant-numeric: tabular-nums; }
+    .create-button { display: flex; width: 100%; min-height: 43px; align-items: center; justify-content: center; gap: 8px; color: white; background: var(--green); border: 0; border-radius: 8px; font-size: 12px; font-weight: 700; transition: transform .15s, background .15s, opacity .15s; }
+    .create-button:hover:not(:disabled) { background: var(--green-dark); transform: translateY(-1px); }
+    .create-button:disabled { cursor: not-allowed; opacity: .44; }
+    .preview { position: relative; display: flex; min-width: 0; flex-direction: column; padding: 30px; background: linear-gradient(150deg, #fbfcf9, #f5f8f3); }
+    .preview-head { display: flex; justify-content: space-between; align-items: flex-start; }
+    .preview-title { margin-top: 3px; color: #81908a; font-size: 10px; font-weight: 700; letter-spacing: .11em; text-transform: uppercase; }
+    .preview-state { display: inline-flex; align-items: center; gap: 6px; color: #88958e; font-size: 10px; }
+    .status-dot { width: 6px; height: 6px; background: #abb5af; border-radius: 50%; }
+    .preview-state.ready { color: var(--green); }
+    .preview-state.ready .status-dot { background: #4b8a67; box-shadow: 0 0 0 3px rgb(75 138 103 / 12%); }
+    .tree-area { display: flex; flex: 1; flex-direction: column; align-items: center; padding: 38px 4px 20px; }
+    .belief-node { position: relative; z-index: 1; display: grid; width: min(100%, 370px); min-height: 99px; place-content: center; padding: 19px 25px; color: white; text-align: center; background: var(--green-dark); border-radius: 12px; box-shadow: 0 9px 24px rgb(23 61 52 / 15%); transition: background .2s, transform .2s; }
+    .belief-node.pop { animation: pop .35s ease; }
+    .node-label { margin-bottom: 8px; color: #b5d3c2; font-size: 9px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
+    .belief-text { font-family: Georgia, serif; font-size: 17px; line-height: 1.35; }
+    .branch-stem { width: 1px; height: 27px; background: #b5c8bb; }
+    .branch-cap { position: relative; display: grid; width: calc(100% - 34px); height: 18px; grid-template-columns: repeat(var(--count), 1fr); border-top: 1px solid #b5c8bb; }
+    .branch-cap span { position: relative; display: block; height: 18px; border-left: 1px solid #b5c8bb; }
+    .branch-cap span:last-child { border-right: 1px solid #b5c8bb; }
+    .branch-cap span::before { position: absolute; top: -1px; left: -3px; width: 5px; height: 5px; content: ""; background: #82a58d; border-radius: 50%; }
+    .branch-cap span:last-child::before { left: auto; right: -3px; }
+    .outcome-nodes { display: grid; width: 100%; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+    .outcome-node { min-width: 0; min-height: 108px; padding: 15px 9px 12px; text-align: center; background: white; border: 1px solid #dfe7e0; border-radius: 10px; box-shadow: 0 5px 14px rgb(49 71 58 / 4%); animation: row-in .32s ease both; }
+    .probability { color: var(--green); font-family: Georgia, serif; font-size: 24px; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+    .outcome-name { display: -webkit-box; overflow: hidden; margin-top: 7px; color: #50625b; font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+    .empty-tree { display: grid; flex: 1; place-content: center; justify-items: center; max-width: 255px; margin: 0 auto; color: #83918a; text-align: center; }
+    .empty-icon { display: grid; width: 53px; height: 53px; place-items: center; margin-bottom: 16px; color: #668875; background: #e8f0e8; border-radius: 17px; }
+    .empty-tree strong { color: #4c6057; font-family: Georgia, serif; font-size: 18px; font-weight: 400; }
+    .empty-tree p { margin: 8px 0 0; font-size: 12px; line-height: 1.6; }
+    .preview-foot { display: flex; justify-content: space-between; padding-top: 15px; color: #98a29d; border-top: 1px solid #e4e9e4; font-size: 10px; }
+    .foot-note { display: flex; align-items: center; gap: 6px; }
+    .foot-note svg { color: #70937d; }
+    footer { padding: 21px 0 0; color: #89948e; text-align: center; font-size: 11px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+    @keyframes rise { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes row-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes pop { 50% { transform: scale(1.015); } }
+    @media (max-width: 850px) {
+      .shell { padding: 0 21px 36px; }
+      .workspace { grid-template-columns: 1fr; }
+      .editor { border-right: 0; border-bottom: 1px solid var(--line); }
+      .preview { min-height: 480px; }
+    }
+    @media (max-width: 520px) {
+      .shell { padding: 0 12px 25px; }
+      .topbar { min-height: 67px; }
+      main { padding-top: 34px; }
+      .intro { margin-bottom: 23px; }
+      .intro p { font-size: 13px; }
+      .editor, .preview { padding: 22px 17px; }
+      .workspace { border-radius: 13px; }
+      .preview { min-height: 430px; }
+      .tree-area { padding-top: 33px; }
+      .outcome-nodes { gap: 6px; }
+      .outcome-node { min-height: 96px; padding: 12px 5px 9px; }
+      .probability { font-size: 20px; }
+      .outcome-name { font-size: 10px; }
+      .belief-node { min-height: 90px; padding: 16px 19px; }
+      .belief-text { font-size: 15px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none"><path d="M4 15.5V10m6 5.5V4.5m6 11V7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="4" cy="7" r="1.4" fill="#d5a66e"/><circle cx="10" cy="3" r="1.4" fill="#d5a66e"/><circle cx="16" cy="5" r="1.4" fill="#d5a66e"/></svg>
+        </span>
+        <span>Thinking Bets</span>
+      </div>
+      <span class="model-tag">Decision journal · Standard Bet</span>
+    </header>
+
+    <main>
+      <section class="intro" aria-labelledby="page-title">
+        <div class="eyebrow">Make room for uncertainty</div>
+        <h1 id="page-title">What do you believe?</h1>
+        <p>Turn a hunch into a clear forecast. Name the possible outcomes and give each one a chance.</p>
+      </section>
+
+      <section class="workspace" aria-label="Create a Standard Bet">
+        <form class="editor" id="bet-form" novalidate>
+          <div class="panel-heading"><span class="step" aria-hidden="true">01</span><h2>Frame your bet</h2></div>
+          <label class="field-label" for="belief">Your belief or forecast</label>
+          <textarea id="belief" maxlength="280" placeholder="What do you think will happen?" required></textarea>
+          <p class="hint">Phrase it as a question about the future. Stay curious about what could prove you wrong.</p>
+
+          <div class="outcome-head"><span class="field-label">Possible outcomes</span><span class="sr-only">Add two or more mutually exclusive outcomes</span></div>
+          <p class="hint outcome-hint">List outcomes that cannot both happen. Together, they should cover the possibilities you can see.</p>
+          <div class="columns" aria-hidden="true"><span>Outcome</span><span>Chance</span><span></span></div>
+          <div class="outcome-list" id="outcome-list"></div>
+          <button class="add-button" type="button" id="add-outcome"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Add an outcome</button>
+
+          <div class="validation" id="validation" role="status" aria-live="polite"><span id="validation-text">Add outcomes to begin</span><strong id="total">0%</strong></div>
+          <button class="create-button" id="create-button" type="submit" disabled>
+            See my bet <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10m-4-4 4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </form>
+
+        <section class="preview" aria-labelledby="preview-heading">
+          <div class="preview-head">
+            <div><div class="preview-title" id="preview-heading">Your possibility tree</div></div>
+            <span class="preview-state" id="preview-state"><span class="status-dot" aria-hidden="true"></span>Waiting for your bet</span>
+          </div>
+          <div class="empty-tree" id="empty-tree">
+            <span class="empty-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="5" r="2.2" stroke="currentColor" stroke-width="1.4"/><circle cx="5" cy="19" r="2.2" stroke="currentColor" stroke-width="1.4"/><circle cx="19" cy="19" r="2.2" stroke="currentColor" stroke-width="1.4"/><path d="M12 7.5v4m0 0-7 4.8m7-4.8 7 4.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
+            <strong>Your outcomes, made visible</strong>
+            <p>Describe the belief and possible futures. Your tree will take shape here.</p>
+          </div>
+          <div class="tree-area" id="tree-area" hidden>
+            <div class="belief-node" id="belief-node"><span class="node-label">The belief</span><span class="belief-text" id="belief-preview"></span></div>
+            <div class="branch-stem" aria-hidden="true"></div>
+            <div class="branch-cap" id="branch-cap" aria-hidden="true"></div>
+            <div class="outcome-nodes" id="outcome-nodes" aria-label="Possible outcomes"></div>
+          </div>
+          <div class="preview-foot"><span class="foot-note"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 14s5-2.4 5-6.7V3.5L8 1.8 3 3.5v3.8C3 11.6 8 14 8 14Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="m5.8 7.8 1.5 1.5 3-3.1" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Every possibility gets a place</span><span>Probabilities · 100%</span></div>
+        </section>
+      </section>
+      <footer>A good bet makes uncertainty easier to see.</footer>
+    </main>
+  </div>
+
+  <template id="outcome-template">
+    <div class="outcome-row">
+      <label class="sr-only outcome-accessible-label">Outcome</label>
+      <input class="outcome-input" type="text" maxlength="100" placeholder="e.g. It happens" required>
+      <label class="probability-wrap"><span class="sr-only">Probability percent</span><input class="probability-input" type="number" min="0" max="100" step="1" value="50" inputmode="numeric" required><span class="percent" aria-hidden="true">%</span></label>
+      <button class="remove-button" type="button" aria-label="Remove outcome"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 5h9m-7.5 0v7.5h6V5M6.2 5V3.5h3.6V5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.8 7v3.5m2.4-3.5v3.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg></button>
+    </div>
+  </template>
+
+  <script>
+    const form = document.querySelector("#bet-form");
+    const beliefInput = document.querySelector("#belief");
+    const list = document.querySelector("#outcome-list");
+    const template = document.querySelector("#outcome-template");
+    const totalLabel = document.querySelector("#total");
+    const validationText = document.querySelector("#validation-text");
+    const validation = document.querySelector("#validation");
+    const createButton = document.querySelector("#create-button");
+    const previewState = document.querySelector("#preview-state");
+    const emptyTree = document.querySelector("#empty-tree");
+    const treeArea = document.querySelector("#tree-area");
+    const outcomeNodes = document.querySelector("#outcome-nodes");
+    const branchCap = document.querySelector("#branch-cap");
+    let betShown = false;
+
+    function addOutcome(name = "", probability = "") {
+      const row = template.content.firstElementChild.cloneNode(true);
+      const nameInput = row.querySelector(".outcome-input");
+      const probabilityInput = row.querySelector(".probability-input");
+      const removeButton = row.querySelector(".remove-button");
+      nameInput.value = name;
+      if (probability !== "") probabilityInput.value = probability;
+      nameInput.setAttribute("aria-label", `Outcome ${list.children.length + 1}`);
+      removeButton.addEventListener("click", () => {
+        row.remove();
+        update();
+      });
+      row.addEventListener("input", update);
+      list.append(row);
+      update();
+      if (!name) nameInput.focus();
+    }
+
+    function readOutcomes() {
+      return [...list.querySelectorAll(".outcome-row")].map((row) => ({
+        name: row.querySelector(".outcome-input").value.trim(),
+        probability: row.querySelector(".probability-input").value,
+      }));
+    }
+
+    function update() {
+      const rows = [...list.querySelectorAll(".outcome-row")];
+      const outcomes = readOutcomes();
+      const sum = outcomes.reduce((total, outcome) => total + (outcome.probability === "" ? 0 : Number(outcome.probability)), 0);
+      const hasTwo = rows.length >= 2;
+      const complete = beliefInput.value.trim().length > 0 && hasTwo && outcomes.every((outcome) => outcome.name && outcome.probability !== "");
+      const probabilitiesValid = outcomes.every((outcome) => Number(outcome.probability) >= 0 && Number(outcome.probability) <= 100);
+      const valid = complete && probabilitiesValid && sum === 100;
+
+      rows.forEach((row, index) => {
+        row.querySelector(".outcome-input").setAttribute("aria-label", `Outcome ${index + 1}`);
+        row.querySelector(".remove-button").disabled = rows.length <= 2;
+      });
+      totalLabel.textContent = `${Number.isInteger(sum) ? sum : sum.toFixed(1)}%`;
+      validation.classList.toggle("valid", valid);
+      if (!hasTwo) validationText.textContent = "Add at least two outcomes";
+      else if (outcomes.some((outcome) => outcome.probability === "")) validationText.textContent = "Give every outcome a chance";
+      else if (!probabilitiesValid) validationText.textContent = "Use probabilities from 0 to 100%";
+      else if (sum !== 100) validationText.textContent = sum < 100 ? "Add the remaining probability" : "Reduce the total to 100%";
+      else if (!beliefInput.value.trim()) validationText.textContent = "Add a belief to complete your bet";
+      else validationText.textContent = "Your probabilities add up";
+      createButton.disabled = !valid;
+      if (betShown) renderTree(valid, outcomes);
+    }
+
+    function renderTree(valid, outcomes = readOutcomes()) {
+      if (!valid) {
+        betShown = false;
+        treeArea.hidden = true;
+        emptyTree.hidden = false;
+        previewState.classList.remove("ready");
+        previewState.lastChild.textContent = "Waiting for your bet";
+        return;
+      }
+      betShown = true;
+      emptyTree.hidden = true;
+      treeArea.hidden = false;
+      previewState.classList.add("ready");
+      previewState.lastChild.textContent = "Bet visualized";
+      document.querySelector("#belief-preview").textContent = beliefInput.value.trim();
+      branchCap.style.setProperty("--count", outcomes.length);
+      branchCap.replaceChildren(...outcomes.map(() => document.createElement("span")));
+      outcomeNodes.style.setProperty("--count", outcomes.length);
+      outcomeNodes.replaceChildren(...outcomes.map((outcome) => {
+        const card = document.createElement("article");
+        card.className = "outcome-node";
+        const chance = document.createElement("div");
+        chance.className = "probability";
+        chance.textContent = `${Number(outcome.probability)}%`;
+        const name = document.createElement("div");
+        name.className = "outcome-name";
+        name.textContent = outcome.name;
+        card.append(chance, name);
+        return card;
+      }));
+      const node = document.querySelector("#belief-node");
+      node.classList.remove("pop");
+      requestAnimationFrame(() => node.classList.add("pop"));
+    }
+
+    document.querySelector("#add-outcome").addEventListener("click", () => addOutcome());
+    beliefInput.addEventListener("input", update);
+    form.addEventListener("input", update);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!createButton.disabled) renderTree(true);
+    });
+    addOutcome("It happens", 50);
+    addOutcome("It doesn’t happen", 50);
+  </script>
+</body>
+</html>
