@@ -189,6 +189,18 @@
     .timeline-link::before { content:"↓"; display:block; margin-bottom:2px; font-size:20px; line-height:18px; }
     .timeline-meta { color:#87938d; font-size:10px; }
     .backcast-error { display:none; margin:9px 0 0; color:#9d492e; font-size:11px; }
+    .premortem-workspace { display:grid; grid-template-columns:minmax(310px,.84fr) minmax(440px,1.16fr); min-height:530px; overflow:hidden; background:var(--paper); border:1px solid rgb(71 104 87 / 12%); border-radius:18px; box-shadow:var(--shadow); animation:rise .4s ease both; }
+    .premortem-editor { padding:30px; border-right:1px solid var(--line); }
+    .cause-list { display:grid; gap:12px; }
+    .cause-card { padding:12px; background:#fff; border:1px solid #dfe7e0; border-radius:9px; }
+    .cause-card textarea { min-height:58px; margin-top:6px; font-size:12px; }
+    .cause-title { display:flex; align-items:center; justify-content:space-between; color:#425754; font-size:11px; font-weight:700; }
+    .cause-remove { color:#9d492e; background:none; border:0; font-size:10px; }
+    .premortem-preview { padding:30px; background:linear-gradient(150deg,#fbfcf9,#f5f8f3); }
+    .risk-list { display:grid; gap:10px; max-width:520px; margin:24px auto; }
+    .risk-card { padding:15px 17px; background:#fff; border:1px solid #dfe7e0; border-left:3px solid #bd8054; border-radius:9px; }
+    .risk-card h3 { margin:0 0 6px; color:#6d4d36; font-family:Georgia,serif; font-size:15px; font-weight:400; }
+    .risk-card p { margin:0; color:#62716a; font-size:11px; line-height:1.5; }
     footer { padding: 21px 0 0; color: #89948e; text-align: center; font-size: 11px; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
     @keyframes rise { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: translateY(0); } }
@@ -199,8 +211,9 @@
       .workspace { grid-template-columns: 1fr; }
       .editor { border-right: 0; border-bottom: 1px solid var(--line); }
       .preview { min-height: 480px; }
-      .backcast-workspace { grid-template-columns:1fr; }
+      .backcast-workspace, .premortem-workspace { grid-template-columns:1fr; }
       .backcast-editor { border-right:0; border-bottom:1px solid var(--line); }
+      .premortem-editor { border-right:0; border-bottom:1px solid var(--line); }
     }
     @media (max-width: 520px) {
       .shell { padding: 0 12px 25px; }
@@ -218,7 +231,7 @@
       .outcome-name { font-size: 10px; }
       .belief-node { min-height: 90px; padding: 16px 19px; }
       .belief-text { font-size: 15px; }
-      .backcast-editor,.backcast-preview { padding:22px 17px; }
+      .backcast-editor,.backcast-preview,.premortem-editor,.premortem-preview { padding:22px 17px; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
@@ -238,7 +251,7 @@
     </header>
 
     <main>
-      <nav class="model-nav" aria-label="Mental models"><button type="button" class="model-tab active" data-model="bets" aria-pressed="true">Standard Bets</button><button type="button" class="model-tab" data-model="backcasts" aria-pressed="false">Backcasting</button></nav>
+      <nav class="model-nav" aria-label="Mental models"><button type="button" class="model-tab active" data-model="bets" aria-pressed="true">Standard Bets</button><button type="button" class="model-tab" data-model="backcasts" aria-pressed="false">Backcasting</button><button type="button" class="model-tab" data-model="premortems" aria-pressed="false">Premortem</button></nav>
       <section class="intro" aria-labelledby="page-title">
         <div class="eyebrow">Make room for uncertainty</div>
         <h1 id="page-title">What do you believe?</h1>
@@ -314,6 +327,32 @@
           <div class="preview-foot"><span class="foot-note">Each connection shows the preceding condition</span><span>Future → present</span></div>
         </section>
       </section>
+      <section class="saved-section" id="premortems-saved" aria-labelledby="premortems-heading" hidden>
+        <div class="saved-head"><span class="saved-title" id="premortems-heading">Your Premortem reviews</span><span class="saved-count" id="premortem-count">Loading…</span></div>
+        <div class="saved-list" id="premortem-list"><span class="saved-empty">Loading your reviews…</span></div>
+      </section>
+      <section class="premortem-workspace" id="premortem-workspace" aria-label="Create a Premortem review" hidden>
+        <form class="premortem-editor" id="premortem-form" novalidate>
+          <div class="panel-heading"><span class="step" aria-hidden="true">01</span><h2>Imagine the failure</h2><button type="button" class="add-button" id="new-premortem" hidden>New review</button></div>
+          <label class="field-label" for="scenario">Decision or plan</label>
+          <textarea id="scenario" maxlength="280" placeholder="What are you considering?" required></textarea>
+          <label class="field-label" for="horizon" style="margin-top:17px">Time horizon</label>
+          <input class="date-input" id="horizon" maxlength="100" placeholder="e.g. One year from now" required>
+          <label class="field-label" for="failure" style="margin-top:17px">Imagine it has failed</label>
+          <textarea id="failure" maxlength="1000" placeholder="Describe what went wrong." required></textarea>
+          <p class="hint">Look back from that future and name plausible causes. This review surfaces risks; it does not score outcomes.</p>
+          <div class="outcome-head"><span class="field-label">Possible causes and responses</span></div>
+          <div class="cause-list" id="cause-list"></div>
+          <button class="add-button" type="button" id="add-cause">＋ Add a cause</button>
+          <button class="create-button" id="save-premortem" type="submit" disabled>Save this Premortem</button>
+          <p class="backcast-error" id="premortem-error" role="alert"></p>
+        </form>
+        <section class="premortem-preview" aria-labelledby="premortem-preview-heading">
+          <div class="preview-head"><div><div class="preview-title" id="premortem-preview-heading">Failure scenario · <span id="horizon-preview">Time horizon</span></div></div><span class="timeline-meta">Premortem review</span></div>
+          <div class="risk-list" id="risk-list"></div>
+          <div class="preview-foot"><span class="foot-note">Possible causes paired with responses</span><span>No outcome scoring</span></div>
+        </section>
+      </section>
       <footer>A good bet makes uncertainty easier to see.</footer>
     </main>
   </div>
@@ -351,6 +390,69 @@
     const backcastFuture = document.querySelector("#future");
     const backcastDate = document.querySelector("#target-date");
     const backcastSteps = document.querySelector("#backcast-step-list");
+    const scenarioInput = document.querySelector("#scenario");
+    const horizonInput = document.querySelector("#horizon");
+    const failureInput = document.querySelector("#failure");
+    const causeList = document.querySelector("#cause-list");
+    let selectedPremortem = null;
+
+    function addCause(cause = "", response = "", focus = true) {
+      if (causeList.children.length >= 30) return;
+      const card = document.createElement("div"); card.className = "cause-card";
+      const title = document.createElement("div"); title.className = "cause-title";
+      const label = document.createElement("span"); label.textContent = `Cause ${causeList.children.length + 1}`;
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "cause-remove"; remove.textContent = "Remove";
+      remove.addEventListener("click", () => { if (causeList.children.length > 1) { card.remove(); updatePremortem(); } });
+      title.append(label, remove);
+      const causeLabel = document.createElement("label"); causeLabel.className = "note-label"; causeLabel.textContent = "Possible cause";
+      const causeInput = document.createElement("textarea"); causeInput.className = "cause-input"; causeInput.maxLength = 300; causeInput.placeholder = "What could have caused the failure?"; causeInput.value = cause; causeLabel.append(causeInput);
+      const responseLabel = document.createElement("label"); responseLabel.className = "note-label"; responseLabel.textContent = "Response or mitigation";
+      const responseInput = document.createElement("textarea"); responseInput.className = "response-input"; responseInput.maxLength = 500; responseInput.placeholder = "What could reduce this risk?"; responseInput.value = response; responseLabel.append(responseInput);
+      card.append(title, causeLabel, responseLabel); card.addEventListener("input", updatePremortem); causeList.append(card); updatePremortem(); if (focus) causeInput.focus();
+    }
+
+    function updatePremortem() {
+      const rows = [...causeList.children];
+      const values = rows.map((row) => [row.querySelector(".cause-input").value.trim(), row.querySelector(".response-input").value.trim()]);
+      rows.forEach((row, index) => { row.querySelector(".cause-title span").textContent = `Cause ${index + 1}`; row.querySelector(".cause-remove").disabled = rows.length <= 1; });
+      const valid = scenarioInput.value.trim() && horizonInput.value.trim() && failureInput.value.trim() && values.length && values.every(([cause, response]) => cause && response);
+      document.querySelector("#save-premortem").disabled = !valid;
+      document.querySelector("#horizon-preview").textContent = horizonInput.value.trim() || "Time horizon";
+      const list = document.querySelector("#risk-list");
+      const cards = values.filter(([cause]) => cause).map(([cause, response]) => { const card = document.createElement("article"); card.className = "risk-card"; const heading = document.createElement("h3"); heading.textContent = cause; const body = document.createElement("p"); body.textContent = response || "Add a response or mitigation"; card.append(heading, body); return card; });
+      if (failureInput.value.trim()) { const imagined = document.createElement("article"); imagined.className = "risk-card"; const heading = document.createElement("h3"); heading.textContent = "The imagined failure"; const body = document.createElement("p"); body.textContent = failureInput.value.trim(); imagined.append(heading, body); cards.unshift(imagined); }
+      list.replaceChildren(...cards);
+      if (!cards.length) { const empty = document.createElement("p"); empty.className = "saved-empty"; empty.textContent = "Your possible causes and responses will appear here."; list.append(empty); }
+    }
+
+    function parsePremortems(text) {
+      const reviews = [];
+      for (const line of text.trim().split("\n")) {
+        if (!line) continue;
+        const [type, first, second, third, fourth, fifth] = line.split("\t");
+        if (type === "M") reviews.push({ id: Number(first), createdAt: decodeHex(second), scenario: decodeHex(third), horizon: decodeHex(fourth), failure: decodeHex(fifth), causes: [] });
+        else if (type === "R") reviews.at(-1)?.causes.push([decodeHex(first), decodeHex(second)]);
+      }
+      return reviews;
+    }
+
+    async function loadPremortems() {
+      const target = document.querySelector("#premortem-list"); const count = document.querySelector("#premortem-count");
+      try {
+        const response = await fetch("/api/premortems"); if (!response.ok) throw new Error(await response.text());
+        const reviews = parsePremortems(await response.text()); count.textContent = `${reviews.length} ${reviews.length === 1 ? "review" : "reviews"}`;
+        if (!reviews.length) { target.innerHTML = '<span class="saved-empty">Your saved reviews will appear here.</span>'; return reviews; }
+        target.replaceChildren(...reviews.map((review) => { const button = document.createElement("button"); button.type = "button"; button.className = "saved-item"; const title = document.createElement("strong"); title.textContent = review.scenario; const meta = document.createElement("span"); meta.textContent = `${review.horizon} · ${review.causes.length} ${review.causes.length === 1 ? "cause" : "causes"}`; button.append(title, meta); button.addEventListener("click", () => openPremortem(review.id)); return button; })); return reviews;
+      } catch (_) { count.textContent = "Unavailable"; target.innerHTML = '<span class="saved-empty">Could not load saved reviews. Refresh to try again.</span>'; return []; }
+    }
+
+    async function openPremortem(id) {
+      try {
+        const response = await fetch(`/api/premortems/${id}`); if (!response.ok) throw new Error(await response.text());
+        const [review] = parsePremortems(await response.text()); scenarioInput.value = review.scenario; horizonInput.value = review.horizon; failureInput.value = review.failure; causeList.replaceChildren(); review.causes.forEach(([cause, response]) => addCause(cause, response, false));
+        selectedPremortem = review.id; document.querySelector("#new-premortem").hidden = false; document.querySelector("#save-premortem").textContent = "Save changes"; updatePremortem(); document.querySelector("#premortem-workspace").scrollIntoView({ behavior: "smooth", block: "start" });
+      } catch (_) { const error = document.querySelector("#premortem-error"); error.textContent = "Could not open this saved review. Please try again."; error.style.display = "block"; }
+    }
 
     function switchModel(model) {
       const bets = model === "bets";
@@ -359,13 +461,16 @@
         tab.classList.toggle("active", active);
         tab.setAttribute("aria-pressed", String(active));
       });
-      document.querySelector("#model-tag").textContent = bets ? "Decision journal · Standard Bet" : "Decision journal · Backcasting";
-      document.querySelector("#page-title").textContent = bets ? "What do you believe?" : "What future do you want?";
-      document.querySelector("#page-description").textContent = bets ? "Turn a hunch into a clear forecast. Name the possible outcomes and give each one a chance." : "Name a desired future, then trace the conditions that would need to come before it.";
+      const backcasts = model === "backcasts"; const premortems = model === "premortems";
+      document.querySelector("#model-tag").textContent = bets ? "Decision journal · Standard Bet" : backcasts ? "Decision journal · Backcasting" : "Decision journal · Premortem";
+      document.querySelector("#page-title").textContent = bets ? "What do you believe?" : backcasts ? "What future do you want?" : "What could go wrong?";
+      document.querySelector("#page-description").textContent = bets ? "Turn a hunch into a clear forecast. Name the possible outcomes and give each one a chance." : backcasts ? "Name a desired future, then trace the conditions that would need to come before it." : "Imagine a decision has failed. Surface plausible causes and plan how to respond.";
       document.querySelector("#bets-saved").hidden = !bets;
       document.querySelector("#workspace").hidden = !bets;
-      document.querySelector("#backcasts-saved").hidden = bets;
-      document.querySelector("#backcast-workspace").hidden = bets;
+      document.querySelector("#backcasts-saved").hidden = !backcasts;
+      document.querySelector("#backcast-workspace").hidden = !backcasts;
+      document.querySelector("#premortems-saved").hidden = !premortems;
+      document.querySelector("#premortem-workspace").hidden = !premortems;
     }
 
     function addBackcastStep(value = "", focus = true) {
@@ -680,6 +785,28 @@
     document.querySelector("#add-outcome").addEventListener("click", () => addOutcome());
     document.querySelectorAll(".model-tab").forEach((tab) => tab.addEventListener("click", () => switchModel(tab.dataset.model)));
     document.querySelector("#add-backcast-step").addEventListener("click", () => addBackcastStep());
+    document.querySelector("#add-cause").addEventListener("click", () => addCause());
+    [scenarioInput, horizonInput, failureInput].forEach((input) => input.addEventListener("input", updatePremortem));
+    document.querySelector("#new-premortem").addEventListener("click", () => {
+      selectedPremortem = null; scenarioInput.value = ""; horizonInput.value = ""; failureInput.value = ""; causeList.replaceChildren();
+      document.querySelector("#new-premortem").hidden = true; document.querySelector("#premortem-error").style.display = "none";
+      document.querySelector("#save-premortem").textContent = "Save this Premortem"; addCause();
+    });
+    document.querySelector("#premortem-form").addEventListener("submit", async (event) => {
+      event.preventDefault(); const save = document.querySelector("#save-premortem"); if (save.disabled) return;
+      const error = document.querySelector("#premortem-error"); error.style.display = "none"; save.disabled = true; save.textContent = "Saving…";
+      const data = new URLSearchParams({ scenario: scenarioInput.value.trim(), horizon: horizonInput.value.trim(), failure: failureInput.value.trim() });
+      [...causeList.children].forEach((row, index) => { data.set(`cause_${index}`, row.querySelector(".cause-input").value.trim()); data.set(`response_${index}`, row.querySelector(".response-input").value.trim()); });
+      try {
+        const creating = selectedPremortem == null;
+        const response = await fetch(creating ? "/api/premortems" : `/api/premortems/${selectedPremortem}`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: data });
+        if (!response.ok) throw new Error(await response.text());
+        const reviews = await loadPremortems(); if (creating && reviews.length) selectedPremortem = reviews[0].id;
+        if (creating) document.querySelector("#new-premortem").hidden = false;
+        save.textContent = creating ? "Saved · save another copy" : "Changes saved";
+      } catch (failure) { error.textContent = failure.message || "Could not save this Premortem. Please try again."; error.style.display = "block"; save.textContent = selectedPremortem == null ? "Save this Premortem" : "Save changes"; }
+      finally { updatePremortem(); }
+    });
     backcastFuture.addEventListener("input", updateBackcast);
     backcastDate.addEventListener("input", updateBackcast);
     document.querySelector("#new-backcast").addEventListener("click", () => {
@@ -746,9 +873,11 @@
     addOutcome("It happens", 50);
     addOutcome("It doesn’t happen", 50);
     addBackcastStep("", false);
+    addCause("", "", false);
     document.querySelector("#target-date").min = new Date().toISOString().slice(0, 10);
     loadSavedBets();
     loadBackcasts();
+    loadPremortems();
   </script>
 </body>
 </html>

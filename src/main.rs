@@ -63,6 +63,15 @@ struct BackcastPlan {
     target_date: String,
     steps: Vec<String>,
 }
+#[derive(Debug)]
+struct Premortem {
+    id: i64,
+    created_at: String,
+    scenario: String,
+    horizon: String,
+    failure: String,
+    causes: Vec<(String, String)>,
+}
 
 fn main() -> std::io::Result<()> {
     let address =
@@ -106,7 +115,7 @@ fn initialize_database(path: &str) -> Result<(), String> {
             .map_err(|error| format!("Could not create database directory: {error}"))?;
     }
     let db = open_database(path)?;
-    let sql = CString::new("PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS bets (id INTEGER PRIMARY KEY, belief TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))); CREATE TABLE IF NOT EXISTS outcomes (id INTEGER PRIMARY KEY, bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE, name TEXT NOT NULL, probability INTEGER NOT NULL CHECK(probability BETWEEN 0 AND 100), parent_id INTEGER REFERENCES outcomes(id) ON DELETE CASCADE); CREATE INDEX IF NOT EXISTS outcomes_bet_id ON outcomes(bet_id); CREATE TABLE IF NOT EXISTS backcast_plans (id INTEGER PRIMARY KEY, future TEXT NOT NULL, target_date TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))); CREATE TABLE IF NOT EXISTS backcast_steps (id INTEGER PRIMARY KEY, plan_id INTEGER NOT NULL REFERENCES backcast_plans(id) ON DELETE CASCADE, position INTEGER NOT NULL, description TEXT NOT NULL); CREATE INDEX IF NOT EXISTS backcast_steps_plan_id ON backcast_steps(plan_id, position);").unwrap();
+    let sql = CString::new("PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS bets (id INTEGER PRIMARY KEY, belief TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))); CREATE TABLE IF NOT EXISTS outcomes (id INTEGER PRIMARY KEY, bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE, name TEXT NOT NULL, probability INTEGER NOT NULL CHECK(probability BETWEEN 0 AND 100), parent_id INTEGER REFERENCES outcomes(id) ON DELETE CASCADE); CREATE INDEX IF NOT EXISTS outcomes_bet_id ON outcomes(bet_id); CREATE TABLE IF NOT EXISTS backcast_plans (id INTEGER PRIMARY KEY, future TEXT NOT NULL, target_date TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))); CREATE TABLE IF NOT EXISTS backcast_steps (id INTEGER PRIMARY KEY, plan_id INTEGER NOT NULL REFERENCES backcast_plans(id) ON DELETE CASCADE, position INTEGER NOT NULL, description TEXT NOT NULL); CREATE INDEX IF NOT EXISTS backcast_steps_plan_id ON backcast_steps(plan_id, position); CREATE TABLE IF NOT EXISTS premortems (id INTEGER PRIMARY KEY, scenario TEXT NOT NULL, horizon TEXT NOT NULL, failure TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))); CREATE TABLE IF NOT EXISTS premortem_causes (id INTEGER PRIMARY KEY, premortem_id INTEGER NOT NULL REFERENCES premortems(id) ON DELETE CASCADE, position INTEGER NOT NULL, cause TEXT NOT NULL, response TEXT NOT NULL); CREATE INDEX IF NOT EXISTS premortem_causes_review_id ON premortem_causes(premortem_id, position);").unwrap();
     let result = unsafe {
         sqlite3_exec(
             db,
@@ -409,6 +418,190 @@ fn read_backcasts(path: &str, only_id: Option<i64>) -> Result<Vec<BackcastPlan>,
         sqlite3_close(db);
     }
     Ok(plans)
+}
+
+fn save_premortem(
+    path: &str,
+    id: Option<i64>,
+    scenario: &str,
+    horizon: &str,
+    failure: &str,
+    causes: &[(String, String)],
+) -> Result<(), String> {
+    let db = open_database(path)?;
+    let mut sql = String::from("PRAGMA foreign_keys = ON; BEGIN;");
+    if let Some(id) = id {
+        sql.push_str(&format!("UPDATE premortems SET scenario={}, horizon={}, failure={} WHERE id={id}; DELETE FROM premortem_causes WHERE premortem_id={id};", sql_quote(scenario), sql_quote(horizon), sql_quote(failure)));
+    } else {
+        sql.push_str(&format!(
+            "INSERT INTO premortems (scenario, horizon, failure) VALUES ({}, {}, {});",
+            sql_quote(scenario),
+            sql_quote(horizon),
+            sql_quote(failure)
+        ));
+    }
+    for (position, (cause, response)) in causes.iter().enumerate() {
+        let review_id = id
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| "(SELECT max(id) FROM premortems)".into());
+        sql.push_str(&format!("INSERT INTO premortem_causes (premortem_id, position, cause, response) VALUES ({review_id}, {position}, {}, {});", sql_quote(cause), sql_quote(response)));
+    }
+    sql.push_str("COMMIT;");
+    let sql = CString::new(sql).map_err(|_| "Invalid Premortem text".to_owned())?;
+    let result = unsafe {
+        sqlite3_exec(
+            db,
+            sql.as_ptr(),
+            None,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    unsafe {
+        sqlite3_close(db);
+    }
+    if result == SQLITE_OK {
+        Ok(())
+    } else {
+        Err(format!("Could not save Premortem (SQLite code {result})"))
+    }
+}
+
+fn read_premortems(path: &str, only_id: Option<i64>) -> Result<Vec<Premortem>, String> {
+    let db = open_database(path)?;
+    let sql = match only_id {
+        Some(id) => format!("SELECT p.id, p.created_at, p.scenario, p.horizon, p.failure, c.cause, c.response FROM premortems p LEFT JOIN premortem_causes c ON c.premortem_id=p.id WHERE p.id={id} ORDER BY p.id DESC, c.position ASC"),
+        None => "SELECT p.id, p.created_at, p.scenario, p.horizon, p.failure, c.cause, c.response FROM premortems p LEFT JOIN premortem_causes c ON c.premortem_id=p.id ORDER BY p.id DESC, c.position ASC".to_owned(),
+    };
+    let sql = CString::new(sql).unwrap();
+    let mut statement = std::ptr::null_mut();
+    let prepared =
+        unsafe { sqlite3_prepare_v2(db, sql.as_ptr(), -1, &mut statement, std::ptr::null_mut()) };
+    if prepared != SQLITE_OK {
+        unsafe {
+            sqlite3_close(db);
+        }
+        return Err(format!(
+            "Could not read Premortems (SQLite code {prepared})"
+        ));
+    }
+    let mut reviews: Vec<Premortem> = Vec::new();
+    loop {
+        if unsafe { sqlite3_step(statement) } != SQLITE_ROW {
+            break;
+        }
+        let id = column(statement, 0).parse().unwrap_or_default();
+        if reviews.last().is_none_or(|review| review.id != id) {
+            reviews.push(Premortem {
+                id,
+                created_at: column(statement, 1),
+                scenario: column(statement, 2),
+                horizon: column(statement, 3),
+                failure: column(statement, 4),
+                causes: Vec::new(),
+            });
+        }
+        let cause = column(statement, 5);
+        if !cause.is_empty() {
+            reviews
+                .last_mut()
+                .unwrap()
+                .causes
+                .push((cause, column(statement, 6)));
+        }
+    }
+    unsafe {
+        sqlite3_finalize(statement);
+        sqlite3_close(db);
+    }
+    Ok(reviews)
+}
+
+fn parse_premortem_form(
+    body: &str,
+) -> Result<(String, String, String, Vec<(String, String)>), String> {
+    let mut scenario = String::new();
+    let mut horizon = String::new();
+    let mut failure = String::new();
+    let mut causes: Vec<String> = Vec::new();
+    let mut responses: Vec<String> = Vec::new();
+    for field in body.split('&').filter(|field| !field.is_empty()) {
+        let (key, value) = field.split_once('=').unwrap_or((field, ""));
+        let key = url_decode(key)?;
+        let value = url_decode(value)?;
+        match key.as_str() {
+            "scenario" => scenario = value,
+            "horizon" => horizon = value,
+            "failure" => failure = value,
+            _ => {
+                if let Some(index) = key
+                    .strip_prefix("cause_")
+                    .and_then(|v| v.parse::<usize>().ok())
+                {
+                    if index >= 100 {
+                        return Err("Too many causes".into());
+                    }
+                    causes.resize(index + 1, String::new());
+                    causes[index] = value.clone();
+                }
+                if let Some(index) = key
+                    .strip_prefix("response_")
+                    .and_then(|v| v.parse::<usize>().ok())
+                {
+                    if index >= 100 {
+                        return Err("Too many causes".into());
+                    }
+                    responses.resize(index + 1, String::new());
+                    responses[index] = value;
+                }
+            }
+        }
+    }
+    let scenario = scenario.trim().to_owned();
+    let horizon = horizon.trim().to_owned();
+    let failure = failure.trim().to_owned();
+    if scenario.is_empty() || scenario.len() > 280 {
+        return Err("Decision or plan must contain 1 to 280 characters".into());
+    }
+    if horizon.is_empty() || horizon.len() > 100 {
+        return Err("Time horizon must contain 1 to 100 characters".into());
+    }
+    if failure.is_empty() || failure.len() > 1000 {
+        return Err("Imagined failure must contain 1 to 1000 characters".into());
+    }
+    if causes.is_empty() || causes.len() > 30 || causes.len() != responses.len() {
+        return Err("Add between 1 and 30 complete causes".into());
+    }
+    let mut result = Vec::new();
+    for (cause, response) in causes.into_iter().zip(responses) {
+        let cause = cause.trim().to_owned();
+        let response = response.trim().to_owned();
+        if cause.is_empty() || cause.len() > 300 || response.is_empty() || response.len() > 500 {
+            return Err(
+                "Each cause (1 to 300 characters) needs a response (1 to 500 characters)".into(),
+            );
+        }
+        result.push((cause, response));
+    }
+    Ok((scenario, horizon, failure, result))
+}
+
+fn encode_premortems(reviews: &[Premortem]) -> String {
+    let mut response = String::new();
+    for review in reviews {
+        response.push_str(&format!(
+            "M\t{}\t{}\t{}\t{}\t{}\n",
+            review.id,
+            hex(&review.created_at),
+            hex(&review.scenario),
+            hex(&review.horizon),
+            hex(&review.failure)
+        ));
+        for (cause, mitigation) in &review.causes {
+            response.push_str(&format!("R\t{}\t{}\n", hex(cause), hex(mitigation)));
+        }
+    }
+    response
 }
 
 fn encode_backcasts(plans: &[BackcastPlan]) -> String {
@@ -932,6 +1125,124 @@ fn handle_connection(mut stream: TcpStream, database: &str) -> std::io::Result<(
                     "404 Not Found",
                     "text/plain; charset=utf-8",
                     "Backcasting plan not found",
+                ),
+            }
+        }
+        ("GET", "/api/premortems") => match read_premortems(database, None) {
+            Ok(reviews) => respond(
+                &mut stream,
+                "200 OK",
+                "text/plain; charset=utf-8",
+                &encode_premortems(&reviews),
+            ),
+            Err(error) => respond(
+                &mut stream,
+                "500 Internal Server Error",
+                "text/plain; charset=utf-8",
+                &error,
+            ),
+        },
+        ("GET", _) if route.starts_with("/api/premortems/") => {
+            let id = route
+                .trim_start_matches("/api/premortems/")
+                .parse::<i64>()
+                .ok();
+            match id.map(|id| read_premortems(database, Some(id))) {
+                Some(Ok(reviews)) if !reviews.is_empty() => respond(
+                    &mut stream,
+                    "200 OK",
+                    "text/plain; charset=utf-8",
+                    &encode_premortems(&reviews),
+                ),
+                Some(Ok(_)) | None => respond(
+                    &mut stream,
+                    "404 Not Found",
+                    "text/plain; charset=utf-8",
+                    "Premortem not found",
+                ),
+                Some(Err(error)) => respond(
+                    &mut stream,
+                    "500 Internal Server Error",
+                    "text/plain; charset=utf-8",
+                    &error,
+                ),
+            }
+        }
+        ("POST", "/api/premortems") => match parse_premortem_form(&body) {
+            Ok((scenario, horizon, failure, causes)) => {
+                match save_premortem(database, None, &scenario, &horizon, &failure, &causes) {
+                    Ok(()) => respond(
+                        &mut stream,
+                        "201 Created",
+                        "text/plain; charset=utf-8",
+                        "saved",
+                    ),
+                    Err(error) => respond(
+                        &mut stream,
+                        "500 Internal Server Error",
+                        "text/plain; charset=utf-8",
+                        &error,
+                    ),
+                }
+            }
+            Err(error) => respond(
+                &mut stream,
+                "400 Bad Request",
+                "text/plain; charset=utf-8",
+                &error,
+            ),
+        },
+        ("POST", _) if route.starts_with("/api/premortems/") => {
+            let id = route
+                .trim_start_matches("/api/premortems/")
+                .parse::<i64>()
+                .ok();
+            match (id, parse_premortem_form(&body)) {
+                (Some(id), Ok((scenario, horizon, failure, causes))) => {
+                    match read_premortems(database, Some(id)) {
+                        Ok(reviews) if !reviews.is_empty() => match save_premortem(
+                            database,
+                            Some(id),
+                            &scenario,
+                            &horizon,
+                            &failure,
+                            &causes,
+                        ) {
+                            Ok(()) => {
+                                respond(&mut stream, "200 OK", "text/plain; charset=utf-8", "saved")
+                            }
+                            Err(error) => respond(
+                                &mut stream,
+                                "500 Internal Server Error",
+                                "text/plain; charset=utf-8",
+                                &error,
+                            ),
+                        },
+                        Ok(_) => respond(
+                            &mut stream,
+                            "404 Not Found",
+                            "text/plain; charset=utf-8",
+                            "Premortem not found",
+                        ),
+                        Err(error) => respond(
+                            &mut stream,
+                            "500 Internal Server Error",
+                            "text/plain; charset=utf-8",
+                            &error,
+                        ),
+                    }
+                }
+                (_, Err(error)) => respond(
+                    &mut stream,
+                    "400 Bad Request",
+                    "text/plain; charset=utf-8",
+                    &error,
+                ),
+                _ => respond(
+                    &mut stream,
+                    "404 Not Found",
+                    "text/plain; charset=utf-8",
+                    "Premortem not found",
                 ),
             }
         }

@@ -1,6 +1,6 @@
 # MVP-008: Run Premortem reviews
 
-**Status:** Backlog  
+**Status:** Done
 **Type:** Feature
 
 ## User story
@@ -19,3 +19,10 @@ As Manuel, I want to imagine that a decision or plan has failed and record plaus
 
 - This is a separate mental model beyond MVP 1, which implements Standard Bets only.
 - The feature records possible failure causes and responses; it does not predict or score actual outcomes.
+
+## Implementation notes
+
+- Added a distinct Premortem model with its own editor, risk preview, saved-review list, and reopen/edit flow.
+- Persisted reviews and ordered cause/response pairs in dedicated SQLite tables, separate from Standard Bets and Backcasting plans.
+- Validation requires a decision or plan, time horizon, imagined failure, and at least one cause with a response.
+- Verification: `cargo fmt`, `cargo check`, JavaScript syntax check, and `git diff --check` passed. A local HTTP smoke check could not run because the sandbox denied binding to loopback.
