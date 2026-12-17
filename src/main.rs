@@ -44,6 +44,7 @@ unsafe extern "C" {
 #[derive(Debug)]
 struct Outcome {
     name: String,
+    note: String,
     probability: u8,
     parent: Option<usize>,
 }
@@ -122,9 +123,13 @@ fn initialize_database(path: &str) -> Result<(), String> {
         };
         if prepared == SQLITE_OK {
             let mut has_parent = false;
+            let mut has_note = false;
             while unsafe { sqlite3_step(statement) } == SQLITE_ROW {
                 if column(statement, 1) == "parent_id" {
                     has_parent = true;
+                }
+                if column(statement, 1) == "note" {
+                    has_note = true;
                 }
             }
             unsafe {
@@ -135,6 +140,20 @@ fn initialize_database(path: &str) -> Result<(), String> {
                     "ALTER TABLE outcomes ADD COLUMN parent_id INTEGER REFERENCES outcomes(id) ON DELETE CASCADE;",
                 )
                 .unwrap();
+                migration_result = unsafe {
+                    sqlite3_exec(
+                        db,
+                        migration.as_ptr(),
+                        None,
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                    )
+                };
+            }
+            if migration_result == SQLITE_OK && !has_note {
+                let migration =
+                    CString::new("ALTER TABLE outcomes ADD COLUMN note TEXT NOT NULL DEFAULT ''; ")
+                        .unwrap();
                 migration_result = unsafe {
                     sqlite3_exec(
                         db,
@@ -189,7 +208,7 @@ fn save_bet(path: &str, id: Option<i64>, belief: &str, outcomes: &[Outcome]) -> 
             .map(|value| value.to_string())
             .unwrap_or_else(|| "(SELECT max(id) FROM bets)".into());
         let parent = outcome.parent.map(|parent| format!("(SELECT id FROM outcomes WHERE bet_id={bet_id} ORDER BY id LIMIT 1 OFFSET {parent})")).unwrap_or_else(|| "NULL".into());
-        sql.push_str(&format!("INSERT INTO outcomes (bet_id, name, probability, parent_id) VALUES ({bet_id}, {}, {}, {parent});", sql_quote(&outcome.name), outcome.probability));
+        sql.push_str(&format!("INSERT INTO outcomes (bet_id, name, probability, parent_id, note) VALUES ({bet_id}, {}, {}, {parent}, {});", sql_quote(&outcome.name), outcome.probability, sql_quote(&outcome.note)));
     }
     sql.push_str("COMMIT;");
     let sql = CString::new(sql).map_err(|_| "Invalid bet text".to_owned())?;
@@ -224,8 +243,8 @@ fn column(statement: *mut Sqlite3Stmt, index: c_int) -> String {
 fn read_bets(path: &str, only_id: Option<i64>) -> Result<Vec<Bet>, String> {
     let db = open_database(path)?;
     let sql = match only_id {
-        Some(id) => format!("SELECT b.id, b.created_at, b.belief, o.id, o.parent_id, o.name, o.probability FROM bets b LEFT JOIN outcomes o ON o.bet_id=b.id WHERE b.id={id} ORDER BY b.id DESC, o.id ASC"),
-        None => "SELECT b.id, b.created_at, b.belief, o.id, o.parent_id, o.name, o.probability FROM bets b LEFT JOIN outcomes o ON o.bet_id=b.id ORDER BY b.id DESC, o.id ASC".to_owned(),
+        Some(id) => format!("SELECT b.id, b.created_at, b.belief, o.id, o.parent_id, o.name, o.probability, o.note FROM bets b LEFT JOIN outcomes o ON o.bet_id=b.id WHERE b.id={id} ORDER BY b.id DESC, o.id ASC"),
+        None => "SELECT b.id, b.created_at, b.belief, o.id, o.parent_id, o.name, o.probability, o.note FROM bets b LEFT JOIN outcomes o ON o.bet_id=b.id ORDER BY b.id DESC, o.id ASC".to_owned(),
     };
     let sql = CString::new(sql).unwrap();
     let mut statement = std::ptr::null_mut();
@@ -240,7 +259,7 @@ fn read_bets(path: &str, only_id: Option<i64>) -> Result<Vec<Bet>, String> {
         ));
     }
     let mut bets: Vec<Bet> = Vec::new();
-    let mut raw: Vec<Vec<(i64, Option<i64>, String, u8)>> = Vec::new();
+    let mut raw: Vec<Vec<(i64, Option<i64>, String, u8, String)>> = Vec::new();
     loop {
         let result = unsafe { sqlite3_step(statement) };
         if result != SQLITE_ROW {
@@ -265,6 +284,7 @@ fn read_bets(path: &str, only_id: Option<i64>) -> Result<Vec<Bet>, String> {
                 parent,
                 name,
                 column(statement, 6).parse().unwrap_or_default(),
+                column(statement, 7),
             ));
         }
     }
@@ -274,10 +294,11 @@ fn read_bets(path: &str, only_id: Option<i64>) -> Result<Vec<Bet>, String> {
             .enumerate()
             .map(|(index, row)| (row.0, index))
             .collect();
-        for (_, parent_id, name, probability) in rows {
+        for (_, parent_id, name, probability, note) in rows {
             let parent = parent_id.and_then(|parent_id| positions.get(&parent_id).copied());
             bet.outcomes.push(Outcome {
                 name,
+                note,
                 probability,
                 parent,
             });
@@ -309,13 +330,14 @@ fn encode_bets(bets: &[Bet]) -> String {
         ));
         for outcome in &bet.outcomes {
             response.push_str(&format!(
-                "O\t{}\t{}\t{}\n",
+                "O\t{}\t{}\t{}\t{}\n",
                 hex(&outcome.name),
                 outcome
                     .parent
                     .map(|parent| parent.to_string())
                     .unwrap_or_default(),
-                outcome.probability
+                outcome.probability,
+                hex(&outcome.note)
             ));
         }
     }
@@ -327,6 +349,7 @@ fn parse_form(body: &str) -> Result<(String, Vec<Outcome>), String> {
     let mut names = Vec::new();
     let mut probabilities = Vec::new();
     let mut parents = Vec::new();
+    let mut notes = Vec::new();
     for field in body.split('&').filter(|field| !field.is_empty()) {
         let (key, value) = field.split_once('=').unwrap_or((field, ""));
         let key = url_decode(key)?;
@@ -360,20 +383,38 @@ fn parse_form(body: &str) -> Result<(String, Vec<Outcome>), String> {
             }
             parents.resize(index + 1, String::new());
             parents[index] = value;
+        } else if let Some(index) = key
+            .strip_prefix("note_")
+            .and_then(|value| value.parse::<usize>().ok())
+        {
+            if index >= 100 {
+                return Err("Too many outcomes".into());
+            }
+            notes.resize(index + 1, String::new());
+            notes[index] = value;
         }
     }
     let belief = belief.unwrap_or_default().trim().to_owned();
     if belief.is_empty() || belief.len() > 280 {
         return Err("Belief must contain 1 to 280 characters".into());
     }
-    if names.len() < 2 || names.len() != probabilities.len() || names.len() != parents.len() {
+    if names.len() < 2
+        || names.len() != probabilities.len()
+        || names.len() != parents.len()
+        || names.len() != notes.len()
+    {
         return Err("Add at least two complete outcomes".into());
     }
     let mut outcomes = Vec::new();
-    for (index, (name, probability)) in names.into_iter().zip(probabilities).enumerate() {
+    for (index, ((name, probability), note)) in
+        names.into_iter().zip(probabilities).zip(notes).enumerate()
+    {
         let name = name.trim().to_owned();
         if name.is_empty() || name.len() > 100 {
             return Err("Each outcome must contain 1 to 100 characters".into());
+        }
+        if note.len() > 1000 {
+            return Err("Each outcome note must contain at most 1000 characters".into());
         }
         let probability: u8 = probability
             .parse()
@@ -392,6 +433,7 @@ fn parse_form(body: &str) -> Result<(String, Vec<Outcome>), String> {
         }
         outcomes.push(Outcome {
             name,
+            note: note.trim().to_owned(),
             probability,
             parent,
         });
