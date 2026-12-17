@@ -45,6 +45,7 @@ unsafe extern "C" {
 struct Outcome {
     name: String,
     probability: u8,
+    parent: Option<usize>,
 }
 #[derive(Debug)]
 struct Bet {
@@ -96,7 +97,7 @@ fn initialize_database(path: &str) -> Result<(), String> {
             .map_err(|error| format!("Could not create database directory: {error}"))?;
     }
     let db = open_database(path)?;
-    let sql = CString::new("PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS bets (id INTEGER PRIMARY KEY, belief TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))); CREATE TABLE IF NOT EXISTS outcomes (id INTEGER PRIMARY KEY, bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE, name TEXT NOT NULL, probability INTEGER NOT NULL CHECK(probability BETWEEN 0 AND 100)); CREATE INDEX IF NOT EXISTS outcomes_bet_id ON outcomes(bet_id);").unwrap();
+    let sql = CString::new("PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS bets (id INTEGER PRIMARY KEY, belief TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))); CREATE TABLE IF NOT EXISTS outcomes (id INTEGER PRIMARY KEY, bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE, name TEXT NOT NULL, probability INTEGER NOT NULL CHECK(probability BETWEEN 0 AND 100), parent_id INTEGER REFERENCES outcomes(id) ON DELETE CASCADE); CREATE INDEX IF NOT EXISTS outcomes_bet_id ON outcomes(bet_id);").unwrap();
     let result = unsafe {
         sqlite3_exec(
             db,
@@ -106,14 +107,61 @@ fn initialize_database(path: &str) -> Result<(), String> {
             std::ptr::null_mut(),
         )
     };
+    let mut migration_result = SQLITE_OK;
+    if result == SQLITE_OK {
+        let pragma = CString::new("PRAGMA table_info(outcomes);").unwrap();
+        let mut statement = std::ptr::null_mut();
+        let prepared = unsafe {
+            sqlite3_prepare_v2(
+                db,
+                pragma.as_ptr(),
+                -1,
+                &mut statement,
+                std::ptr::null_mut(),
+            )
+        };
+        if prepared == SQLITE_OK {
+            let mut has_parent = false;
+            while unsafe { sqlite3_step(statement) } == SQLITE_ROW {
+                if column(statement, 1) == "parent_id" {
+                    has_parent = true;
+                }
+            }
+            unsafe {
+                sqlite3_finalize(statement);
+            }
+            if !has_parent {
+                let migration = CString::new(
+                    "ALTER TABLE outcomes ADD COLUMN parent_id INTEGER REFERENCES outcomes(id) ON DELETE CASCADE;",
+                )
+                .unwrap();
+                migration_result = unsafe {
+                    sqlite3_exec(
+                        db,
+                        migration.as_ptr(),
+                        None,
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                    )
+                };
+            }
+        } else {
+            migration_result = prepared;
+        }
+    }
     unsafe {
         sqlite3_close(db);
     }
-    if result == SQLITE_OK {
+    if result == SQLITE_OK && migration_result == SQLITE_OK {
         Ok(())
     } else {
         Err(format!(
-            "Could not initialize SQLite database (code {result})"
+            "Could not initialize SQLite database (code {})",
+            if result != SQLITE_OK {
+                result
+            } else {
+                migration_result
+            }
         ))
     }
 }
@@ -122,14 +170,26 @@ fn sql_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
-fn save_bet(path: &str, belief: &str, outcomes: &[Outcome]) -> Result<(), String> {
+fn save_bet(path: &str, id: Option<i64>, belief: &str, outcomes: &[Outcome]) -> Result<(), String> {
     let db = open_database(path)?;
-    let mut sql = format!(
-        "BEGIN; INSERT INTO bets (belief) VALUES ({});",
-        sql_quote(belief)
-    );
+    let mut sql = String::from("PRAGMA foreign_keys = ON; BEGIN;");
+    if let Some(id) = id {
+        sql.push_str(&format!(
+            "UPDATE bets SET belief={} WHERE id={id}; DELETE FROM outcomes WHERE bet_id={id};",
+            sql_quote(belief)
+        ));
+    } else {
+        sql.push_str(&format!(
+            "INSERT INTO bets (belief) VALUES ({});",
+            sql_quote(belief)
+        ));
+    }
     for outcome in outcomes {
-        sql.push_str(&format!("INSERT INTO outcomes (bet_id, name, probability) VALUES (last_insert_rowid(), {}, {});", sql_quote(&outcome.name), outcome.probability));
+        let bet_id = id
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| "(SELECT max(id) FROM bets)".into());
+        let parent = outcome.parent.map(|parent| format!("(SELECT id FROM outcomes WHERE bet_id={bet_id} ORDER BY id LIMIT 1 OFFSET {parent})")).unwrap_or_else(|| "NULL".into());
+        sql.push_str(&format!("INSERT INTO outcomes (bet_id, name, probability, parent_id) VALUES ({bet_id}, {}, {}, {parent});", sql_quote(&outcome.name), outcome.probability));
     }
     sql.push_str("COMMIT;");
     let sql = CString::new(sql).map_err(|_| "Invalid bet text".to_owned())?;
@@ -164,8 +224,8 @@ fn column(statement: *mut Sqlite3Stmt, index: c_int) -> String {
 fn read_bets(path: &str, only_id: Option<i64>) -> Result<Vec<Bet>, String> {
     let db = open_database(path)?;
     let sql = match only_id {
-        Some(id) => format!("SELECT b.id, b.created_at, b.belief, o.name, o.probability FROM bets b LEFT JOIN outcomes o ON o.bet_id=b.id WHERE b.id={id} ORDER BY b.id DESC, o.id ASC"),
-        None => "SELECT b.id, b.created_at, b.belief, o.name, o.probability FROM bets b LEFT JOIN outcomes o ON o.bet_id=b.id ORDER BY b.id DESC, o.id ASC".to_owned(),
+        Some(id) => format!("SELECT b.id, b.created_at, b.belief, o.id, o.parent_id, o.name, o.probability FROM bets b LEFT JOIN outcomes o ON o.bet_id=b.id WHERE b.id={id} ORDER BY b.id DESC, o.id ASC"),
+        None => "SELECT b.id, b.created_at, b.belief, o.id, o.parent_id, o.name, o.probability FROM bets b LEFT JOIN outcomes o ON o.bet_id=b.id ORDER BY b.id DESC, o.id ASC".to_owned(),
     };
     let sql = CString::new(sql).unwrap();
     let mut statement = std::ptr::null_mut();
@@ -180,6 +240,7 @@ fn read_bets(path: &str, only_id: Option<i64>) -> Result<Vec<Bet>, String> {
         ));
     }
     let mut bets: Vec<Bet> = Vec::new();
+    let mut raw: Vec<Vec<(i64, Option<i64>, String, u8)>> = Vec::new();
     loop {
         let result = unsafe { sqlite3_step(statement) };
         if result != SQLITE_ROW {
@@ -193,12 +254,32 @@ fn read_bets(path: &str, only_id: Option<i64>) -> Result<Vec<Bet>, String> {
                 belief: column(statement, 2),
                 outcomes: Vec::new(),
             });
+            raw.push(Vec::new());
         }
-        let name = column(statement, 3);
+        let id_text = column(statement, 3);
+        let name = column(statement, 5);
         if !name.is_empty() {
-            bets.last_mut().unwrap().outcomes.push(Outcome {
+            let parent = column(statement, 4).parse().ok();
+            raw.last_mut().unwrap().push((
+                id_text.parse().unwrap_or_default(),
+                parent,
                 name,
-                probability: column(statement, 4).parse().unwrap_or_default(),
+                column(statement, 6).parse().unwrap_or_default(),
+            ));
+        }
+    }
+    for (bet, rows) in bets.iter_mut().zip(raw) {
+        let positions: std::collections::HashMap<i64, usize> = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| (row.0, index))
+            .collect();
+        for (_, parent_id, name, probability) in rows {
+            let parent = parent_id.and_then(|parent_id| positions.get(&parent_id).copied());
+            bet.outcomes.push(Outcome {
+                name,
+                probability,
+                parent,
             });
         }
     }
@@ -228,8 +309,12 @@ fn encode_bets(bets: &[Bet]) -> String {
         ));
         for outcome in &bet.outcomes {
             response.push_str(&format!(
-                "O\t{}\t{}\n",
+                "O\t{}\t{}\t{}\n",
                 hex(&outcome.name),
+                outcome
+                    .parent
+                    .map(|parent| parent.to_string())
+                    .unwrap_or_default(),
                 outcome.probability
             ));
         }
@@ -241,6 +326,7 @@ fn parse_form(body: &str) -> Result<(String, Vec<Outcome>), String> {
     let mut belief = None;
     let mut names = Vec::new();
     let mut probabilities = Vec::new();
+    let mut parents = Vec::new();
     for field in body.split('&').filter(|field| !field.is_empty()) {
         let (key, value) = field.split_once('=').unwrap_or((field, ""));
         let key = url_decode(key)?;
@@ -265,17 +351,26 @@ fn parse_form(body: &str) -> Result<(String, Vec<Outcome>), String> {
             }
             probabilities.resize(index + 1, String::new());
             probabilities[index] = value;
+        } else if let Some(index) = key
+            .strip_prefix("parent_")
+            .and_then(|value| value.parse::<usize>().ok())
+        {
+            if index >= 100 {
+                return Err("Too many outcomes".into());
+            }
+            parents.resize(index + 1, String::new());
+            parents[index] = value;
         }
     }
     let belief = belief.unwrap_or_default().trim().to_owned();
     if belief.is_empty() || belief.len() > 280 {
         return Err("Belief must contain 1 to 280 characters".into());
     }
-    if names.len() < 2 || names.len() != probabilities.len() {
+    if names.len() < 2 || names.len() != probabilities.len() || names.len() != parents.len() {
         return Err("Add at least two complete outcomes".into());
     }
     let mut outcomes = Vec::new();
-    for (name, probability) in names.into_iter().zip(probabilities) {
+    for (index, (name, probability)) in names.into_iter().zip(probabilities).enumerate() {
         let name = name.trim().to_owned();
         if name.is_empty() || name.len() > 100 {
             return Err("Each outcome must contain 1 to 100 characters".into());
@@ -283,17 +378,51 @@ fn parse_form(body: &str) -> Result<(String, Vec<Outcome>), String> {
         let probability: u8 = probability
             .parse()
             .map_err(|_| "Use a whole number from 0 to 100 for each probability".to_owned())?;
-        outcomes.push(Outcome { name, probability });
+        let parent = if parents[index].is_empty() {
+            None
+        } else {
+            Some(
+                parents[index]
+                    .parse::<usize>()
+                    .map_err(|_| "Invalid parent outcome".to_owned())?,
+            )
+        };
+        if parent.is_some_and(|parent| parent >= index) {
+            return Err("Outcomes must appear after their parent".into());
+        }
+        outcomes.push(Outcome {
+            name,
+            probability,
+            parent,
+        });
     }
-    if outcomes
-        .iter()
-        .map(|outcome| outcome.probability as u16)
-        .sum::<u16>()
-        != 100
-    {
-        return Err("Outcome probabilities must total 100%".into());
+    let groups = sibling_groups(&outcomes);
+    if groups.iter().any(|group| {
+        group.len() < 2
+            || group
+                .iter()
+                .map(|index| outcomes[*index].probability as u16)
+                .sum::<u16>()
+                != 100
+    }) {
+        return Err("Each sibling set must contain at least two outcomes totaling 100%".into());
     }
     Ok((belief, outcomes))
+}
+
+fn sibling_groups(outcomes: &[Outcome]) -> Vec<Vec<usize>> {
+    let mut groups: Vec<(Option<usize>, Vec<usize>)> = Vec::new();
+    for (index, outcome) in outcomes.iter().enumerate() {
+        if let Some((_, group)) = groups
+            .iter_mut()
+            .find(|(parent, _)| *parent == outcome.parent)
+        {
+            group.push(index);
+        } else {
+            groups.push((outcome.parent, vec![index]));
+        }
+    }
+    groups.into_iter().map(|(_, group)| group).collect()
 }
 
 fn url_decode(value: &str) -> Result<String, String> {
@@ -417,7 +546,7 @@ fn handle_connection(mut stream: TcpStream, database: &str) -> std::io::Result<(
             }
         }
         ("POST", "/api/bets") => match parse_form(&body) {
-            Ok((belief, outcomes)) => match save_bet(database, &belief, &outcomes) {
+            Ok((belief, outcomes)) => match save_bet(database, None, &belief, &outcomes) {
                 Ok(()) => respond(
                     &mut stream,
                     "201 Created",
@@ -438,6 +567,36 @@ fn handle_connection(mut stream: TcpStream, database: &str) -> std::io::Result<(
                 &error,
             ),
         },
+        ("POST", _) if route.starts_with("/api/bets/") => {
+            let id = route.trim_start_matches("/api/bets/").parse::<i64>().ok();
+            match (id, parse_form(&body)) {
+                (Some(id), Ok((belief, outcomes))) => {
+                    match save_bet(database, Some(id), &belief, &outcomes) {
+                        Ok(()) => {
+                            respond(&mut stream, "200 OK", "text/plain; charset=utf-8", "saved")
+                        }
+                        Err(error) => respond(
+                            &mut stream,
+                            "400 Bad Request",
+                            "text/plain; charset=utf-8",
+                            &error,
+                        ),
+                    }
+                }
+                (_, Err(error)) => respond(
+                    &mut stream,
+                    "400 Bad Request",
+                    "text/plain; charset=utf-8",
+                    &error,
+                ),
+                _ => respond(
+                    &mut stream,
+                    "404 Not Found",
+                    "text/plain; charset=utf-8",
+                    "Saved bet not found",
+                ),
+            }
+        }
         _ => respond(
             &mut stream,
             "404 Not Found",

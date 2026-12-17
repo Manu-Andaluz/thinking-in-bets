@@ -106,7 +106,10 @@
     .columns { display: grid; grid-template-columns: 1fr 91px 30px; gap: 8px; margin-bottom: 6px; color: #89948f; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
     .columns span:nth-child(2) { text-align: center; }
     .outcome-list { display: grid; gap: 8px; }
-    .outcome-row { display: grid; grid-template-columns: 1fr 91px 30px; gap: 8px; align-items: center; animation: row-in .2s ease both; }
+    .outcome-row { display: grid; grid-template-columns: 1fr 78px 30px; gap: 8px; align-items: center; animation: row-in .2s ease both; }
+    .outcome-row.child { margin-left: 22px; padding-left: 10px; border-left: 2px solid #d6e3d8; }
+    .outcome-actions { display: flex; grid-column: 1 / -1; gap: 12px; margin: -4px 0 4px; }
+    .add-child { padding: 0; color: #668875; background: none; border: 0; font-size: 10px; }
     .outcome-input, .probability-input { height: 39px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
     .probability-wrap { position: relative; }
     .probability-input { padding-right: 24px; text-align: right; font-variant-numeric: tabular-nums; }
@@ -142,6 +145,9 @@
     .branch-cap span:last-child::before { left: auto; right: -3px; }
     .outcome-nodes { display: grid; width: 100%; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); gap: 10px; align-items: stretch; }
     .outcome-node { min-width: 0; min-height: 108px; padding: 15px 9px 12px; text-align: center; background: white; border: 1px solid #dfe7e0; border-radius: 10px; box-shadow: 0 5px 14px rgb(49 71 58 / 4%); animation: row-in .32s ease both; }
+    .preview-children { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #dfe7e0; }
+    .preview-children .outcome-node { min-height: 64px; padding: 8px 5px; }
+    .preview-children .probability { font-size: 17px; }
     .probability { color: var(--green); font-family: Georgia, serif; font-size: 24px; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
     .outcome-name { display: -webkit-box; overflow: hidden; margin-top: 7px; color: #50625b; font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
     .empty-tree { display: grid; flex: 1; place-content: center; justify-items: center; max-width: 255px; margin: 0 auto; color: #83918a; text-align: center; }
@@ -210,7 +216,7 @@
 
       <section class="workspace" id="workspace" aria-label="Create a Standard Bet">
         <form class="editor" id="bet-form" novalidate>
-          <div class="panel-heading"><span class="step" aria-hidden="true">01</span><h2>Frame your bet</h2></div>
+          <div class="panel-heading"><span class="step" aria-hidden="true">01</span><h2>Frame your bet</h2><button type="button" class="add-button" id="new-bet" hidden>New bet</button></div>
           <label class="field-label" for="belief">Your belief or forecast</label>
           <textarea id="belief" maxlength="280" placeholder="What do you think will happen?" required></textarea>
           <p class="hint">Phrase it as a question about the future. Stay curious about what could prove you wrong.</p>
@@ -253,10 +259,10 @@
 
   <template id="outcome-template">
     <div class="outcome-row">
-      <label class="sr-only outcome-accessible-label">Outcome</label>
       <input class="outcome-input" type="text" maxlength="100" placeholder="e.g. It happens" required>
       <label class="probability-wrap"><span class="sr-only">Probability percent</span><input class="probability-input" type="number" min="0" max="100" step="1" value="50" inputmode="numeric" required><span class="percent" aria-hidden="true">%</span></label>
-      <button class="remove-button" type="button" aria-label="Remove outcome"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 5h9m-7.5 0v7.5h6V5M6.2 5V3.5h3.6V5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.8 7v3.5m2.4-3.5v3.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg></button>
+      <button class="remove-button" type="button" aria-label="Remove outcome">×</button>
+      <div class="outcome-actions"><button type="button" class="add-child">＋ Add next outcomes</button></div>
     </div>
   </template>
 
@@ -278,55 +284,85 @@
     const savedCount = document.querySelector("#saved-count");
     const saveError = document.querySelector("#save-error");
     let betShown = false;
+    let selectedBet = null;
+    let nextNodeId = 1;
 
-    function addOutcome(name = "", probability = "") {
+    function addOutcome(name = "", probability = "50", parentKey = "", focus = true) {
       const row = template.content.firstElementChild.cloneNode(true);
+      row.dataset.key = String(nextNodeId++);
+      row.dataset.parent = parentKey;
+      row.classList.toggle("child", Boolean(parentKey));
       const nameInput = row.querySelector(".outcome-input");
-      const probabilityInput = row.querySelector(".probability-input");
-      const removeButton = row.querySelector(".remove-button");
       nameInput.value = name;
-      if (probability !== "") probabilityInput.value = probability;
+      row.querySelector(".probability-input").value = probability;
       nameInput.setAttribute("aria-label", `Outcome ${list.children.length + 1}`);
-      removeButton.addEventListener("click", () => {
-        row.remove();
+      row.querySelector(".remove-button").addEventListener("click", () => removeBranch(row.dataset.key));
+      row.querySelector(".add-child").addEventListener("click", () => {
+        const key = row.dataset.key;
+        addOutcome("", "50", key);
+        addOutcome("", "50", key);
         update();
       });
       row.addEventListener("input", update);
       list.append(row);
       update();
-      if (!name) nameInput.focus();
+      if (!name && focus) nameInput.focus();
+      return row.dataset.key;
+    }
+
+    function removeBranch(key) {
+      const rows = [...list.querySelectorAll(".outcome-row")];
+      const removed = new Set([key]);
+      let changed = true;
+      while (changed) {
+        changed = false;
+        rows.forEach((row) => { if (removed.has(row.dataset.parent) && !removed.has(row.dataset.key)) { removed.add(row.dataset.key); changed = true; } });
+      }
+      const target = rows.find((row) => row.dataset.key === key);
+      const parentKey = target?.dataset.parent || "";
+      const siblings = rows.filter((row) => row.dataset.parent === parentKey);
+      if (siblings.length <= 2) return;
+      rows.filter((row) => removed.has(row.dataset.key)).forEach((row) => row.remove());
+      update();
     }
 
     function readOutcomes() {
-      return [...list.querySelectorAll(".outcome-row")].map((row) => ({
+      const rows = [...list.querySelectorAll(".outcome-row")];
+      const indexes = new Map(rows.map((row, index) => [row.dataset.key, index]));
+      return rows.map((row) => ({
         name: row.querySelector(".outcome-input").value.trim(),
         probability: row.querySelector(".probability-input").value,
+        key: row.dataset.key,
+        parentKey: row.dataset.parent,
+        parent: row.dataset.parent ? indexes.get(row.dataset.parent) : null,
       }));
     }
 
     function update() {
       const rows = [...list.querySelectorAll(".outcome-row")];
       const outcomes = readOutcomes();
-      const sum = outcomes.reduce((total, outcome) => total + (outcome.probability === "" ? 0 : Number(outcome.probability)), 0);
-      const hasTwo = rows.length >= 2;
-      const complete = beliefInput.value.trim().length > 0 && hasTwo && outcomes.every((outcome) => outcome.name && outcome.probability !== "");
+      const groups = new Map();
+      outcomes.forEach((outcome) => groups.set(outcome.parentKey, [...(groups.get(outcome.parentKey) || []), outcome]));
+      const rootSum = (groups.get("") || []).reduce((sum, outcome) => sum + (Number(outcome.probability) || 0), 0);
+      const groupsValid = [...groups.values()].every((group) => group.length >= 2 && group.every((outcome) => outcome.probability !== "") && group.reduce((sum, outcome) => sum + Number(outcome.probability), 0) === 100);
+      const complete = beliefInput.value.trim().length > 0 && groups.has("") && outcomes.every((outcome) => outcome.name && outcome.probability !== "");
       const probabilitiesValid = outcomes.every((outcome) => Number(outcome.probability) >= 0 && Number(outcome.probability) <= 100);
-      const valid = complete && probabilitiesValid && sum === 100;
+      const valid = complete && probabilitiesValid && groupsValid;
 
       rows.forEach((row, index) => {
         row.querySelector(".outcome-input").setAttribute("aria-label", `Outcome ${index + 1}`);
-        row.querySelector(".remove-button").disabled = rows.length <= 2;
+        row.querySelector(".remove-button").disabled = rows.filter((candidate) => candidate.dataset.parent === row.dataset.parent).length <= 2;
       });
-      totalLabel.textContent = `${Number.isInteger(sum) ? sum : sum.toFixed(1)}%`;
+      totalLabel.textContent = `${Number.isInteger(rootSum) ? rootSum : rootSum.toFixed(1)}%`;
       validation.classList.toggle("valid", valid);
-      if (!hasTwo) validationText.textContent = "Add at least two outcomes";
+      if (!groups.has("") || (groups.get("") || []).length < 2) validationText.textContent = "Add at least two outcomes";
       else if (outcomes.some((outcome) => outcome.probability === "")) validationText.textContent = "Give every outcome a chance";
       else if (!probabilitiesValid) validationText.textContent = "Use probabilities from 0 to 100%";
-      else if (sum !== 100) validationText.textContent = sum < 100 ? "Add the remaining probability" : "Reduce the total to 100%";
+      else if (!groupsValid) validationText.textContent = "Each sibling set must total 100%";
       else if (!beliefInput.value.trim()) validationText.textContent = "Add a belief to complete your bet";
       else validationText.textContent = "Your probabilities add up";
       createButton.disabled = !valid;
-      if (betShown) renderTree(valid, outcomes);
+      renderTree(valid, outcomes);
     }
 
     function renderTree(valid, outcomes = readOutcomes()) {
@@ -344,10 +380,9 @@
       previewState.classList.add("ready");
       previewState.lastChild.textContent = "Bet visualized";
       document.querySelector("#belief-preview").textContent = beliefInput.value.trim();
-      branchCap.style.setProperty("--count", outcomes.length);
-      branchCap.replaceChildren(...outcomes.map(() => document.createElement("span")));
-      outcomeNodes.style.setProperty("--count", outcomes.length);
-      outcomeNodes.replaceChildren(...outcomes.map((outcome) => {
+      const children = new Map();
+      outcomes.forEach((outcome, index) => children.set(outcome.parent == null ? "" : String(outcome.parent), [...(children.get(outcome.parent == null ? "" : String(outcome.parent)) || []), { ...outcome, index }]));
+      function nodeFor(outcome) {
         const card = document.createElement("article");
         card.className = "outcome-node";
         const chance = document.createElement("div");
@@ -357,8 +392,20 @@
         name.className = "outcome-name";
         name.textContent = outcome.name;
         card.append(chance, name);
+        const descendants = children.get(String(outcome.index)) || [];
+        if (descendants.length) {
+          const branch = document.createElement("div");
+          branch.className = "preview-children";
+          descendants.forEach((child) => branch.append(nodeFor(child)));
+          card.append(branch);
+        }
         return card;
-      }));
+      }
+      const roots = children.get("") || [];
+      branchCap.style.setProperty("--count", roots.length);
+      branchCap.replaceChildren(...roots.map(() => document.createElement("span")));
+      outcomeNodes.style.setProperty("--count", roots.length);
+      outcomeNodes.replaceChildren(...roots.map(nodeFor));
       const node = document.querySelector("#belief-node");
       node.classList.remove("pop");
       requestAnimationFrame(() => node.classList.add("pop"));
@@ -375,7 +422,7 @@
         if (!line) continue;
         const [type, first, second, third] = line.split("\t");
         if (type === "B") bets.push({ id: Number(first), createdAt: decodeHex(second), belief: decodeHex(third), outcomes: [] });
-        if (type === "O") bets.at(-1)?.outcomes.push({ name: decodeHex(first), probability: Number(second) });
+        if (type === "O") bets.at(-1)?.outcomes.push({ name: decodeHex(first), parent: second === "" ? null : Number(second), probability: Number(third) });
       }
       return bets;
     }
@@ -420,7 +467,11 @@
         const [bet] = parseBets(await response.text());
         beliefInput.value = bet.belief;
         list.replaceChildren();
-        for (const outcome of bet.outcomes) addOutcome(outcome.name, outcome.probability);
+        const keys = [];
+        bet.outcomes.forEach((outcome, index) => { keys[index] = addOutcome(outcome.name, outcome.probability, outcome.parent == null ? "" : keys[outcome.parent], false); });
+        selectedBet = bet.id;
+        document.querySelector("#new-bet").hidden = false;
+        createButton.firstChild.textContent = "Save changes ";
         update();
         renderTree(true, readOutcomes());
         document.querySelector("#workspace")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -431,6 +482,16 @@
     }
 
     document.querySelector("#add-outcome").addEventListener("click", () => addOutcome());
+    document.querySelector("#new-bet").addEventListener("click", () => {
+      selectedBet = null;
+      beliefInput.value = "";
+      list.replaceChildren();
+      document.querySelector("#new-bet").hidden = true;
+      addOutcome("It happens", "50", "", false);
+      addOutcome("It doesn’t happen", "50", "", false);
+      createButton.firstChild.textContent = "Save this bet ";
+      update();
+    });
     beliefInput.addEventListener("input", update);
     form.addEventListener("input", update);
     form.addEventListener("submit", async (event) => {
@@ -443,13 +504,14 @@
       readOutcomes().forEach((outcome, index) => {
         formData.set(`outcome_${index}`, outcome.name);
         formData.set(`probability_${index}`, outcome.probability);
+        formData.set(`parent_${index}`, outcome.parent == null ? "" : String(outcome.parent));
       });
       try {
-        const response = await fetch("/api/bets", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: formData });
+        const response = await fetch(selectedBet == null ? "/api/bets" : `/api/bets/${selectedBet}`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: formData });
         if (!response.ok) throw new Error(await response.text());
         renderTree(true);
         await loadSavedBets();
-        createButton.firstChild.textContent = "Saved · save another copy ";
+        createButton.firstChild.textContent = selectedBet == null ? "Saved · save another copy " : "Changes saved ";
       } catch (error) {
         saveError.textContent = error.message || "Could not save this bet. Please try again.";
         saveError.style.display = "block";
