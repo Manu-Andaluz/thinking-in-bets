@@ -2,3 +2,6 @@
 /thinking-bets.db
 /thinking-bets.db-shm
 /thinking-bets.db-wal
+/thinking-bets.sqlite3
+/thinking-bets.sqlite3-shm
+/thinking-bets.sqlite3-wal

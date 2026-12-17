@@ -12,7 +12,7 @@ Backcasting and other mental models are future work. They may use their own visu
 
 Install Rust, then run `cargo run` from the project directory and open [http://127.0.0.1:3000](http://127.0.0.1:3000). Set `THINKING_BETS_ADDRESS` to change the listening address.
 
-The current app lets you create and visualize a Standard Bet. Saving and reopening bets with SQLite is tracked separately in MVP-002.
+Create a Standard Bet, save it to SQLite, and reopen it from the saved bets list. The database is created as `thinking-bets.sqlite3` in the working directory. Set `THINKING_BETS_DATABASE` to choose another path.
 
 ## Project docs
 

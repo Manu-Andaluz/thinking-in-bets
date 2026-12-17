@@ -72,6 +72,17 @@
       box-shadow: var(--shadow);
       animation: rise .55s .05s ease both;
     }
+    .saved-section { margin: 0 auto 18px; padding: 17px 19px; background: rgb(251 252 249 / 78%); border: 1px solid rgb(71 104 87 / 12%); border-radius: 12px; }
+    .saved-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 11px; }
+    .saved-title { color: #425754; font-family: Georgia, serif; font-size: 16px; }
+    .saved-count { color: #89948e; font-size: 10px; }
+    .saved-list { display: flex; gap: 8px; overflow-x: auto; padding: 2px 1px 3px; }
+    .saved-item { flex: 0 0 auto; max-width: 280px; padding: 9px 12px; color: var(--ink); text-align: left; background: white; border: 1px solid #dfe7e0; border-radius: 8px; transition: border-color .15s, background .15s; }
+    .saved-item:hover { border-color: #8dae98; background: #f6faf5; }
+    .saved-item strong { display: block; overflow: hidden; max-width: 255px; font-size: 11px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+    .saved-item span { display: block; margin-top: 4px; color: #89948e; font-size: 10px; }
+    .saved-empty { color: #89948e; font-size: 11px; }
+    .save-error { display: none; margin: 9px 0 0; color: #9d492e; font-size: 11px; }
     .editor { padding: 30px 30px 26px; border-right: 1px solid var(--line); }
     .panel-heading { display: flex; align-items: center; gap: 11px; margin-bottom: 27px; }
     .step { display: grid; width: 29px; height: 29px; place-items: center; color: var(--green); background: #e9f1eb; border-radius: 9px; font-family: Georgia, serif; font-size: 15px; }
@@ -192,7 +203,12 @@
         <p>Turn a hunch into a clear forecast. Name the possible outcomes and give each one a chance.</p>
       </section>
 
-      <section class="workspace" aria-label="Create a Standard Bet">
+      <section class="saved-section" aria-labelledby="saved-heading">
+        <div class="saved-head"><span class="saved-title" id="saved-heading">Your saved bets</span><span class="saved-count" id="saved-count">Loading…</span></div>
+        <div class="saved-list" id="saved-list"><span class="saved-empty">Loading your decision history…</span></div>
+      </section>
+
+      <section class="workspace" id="workspace" aria-label="Create a Standard Bet">
         <form class="editor" id="bet-form" novalidate>
           <div class="panel-heading"><span class="step" aria-hidden="true">01</span><h2>Frame your bet</h2></div>
           <label class="field-label" for="belief">Your belief or forecast</label>
@@ -207,8 +223,9 @@
 
           <div class="validation" id="validation" role="status" aria-live="polite"><span id="validation-text">Add outcomes to begin</span><strong id="total">0%</strong></div>
           <button class="create-button" id="create-button" type="submit" disabled>
-            See my bet <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10m-4-4 4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Save this bet <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10m-4-4 4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
+          <p class="save-error" id="save-error" role="alert"></p>
         </form>
 
         <section class="preview" aria-labelledby="preview-heading">
@@ -257,6 +274,9 @@
     const treeArea = document.querySelector("#tree-area");
     const outcomeNodes = document.querySelector("#outcome-nodes");
     const branchCap = document.querySelector("#branch-cap");
+    const savedList = document.querySelector("#saved-list");
+    const savedCount = document.querySelector("#saved-count");
+    const saveError = document.querySelector("#save-error");
     let betShown = false;
 
     function addOutcome(name = "", probability = "") {
@@ -344,15 +364,103 @@
       requestAnimationFrame(() => node.classList.add("pop"));
     }
 
+    function decodeHex(value) {
+      const bytes = new Uint8Array(value.match(/.{1,2}/g)?.map((pair) => parseInt(pair, 16)) || []);
+      return new TextDecoder().decode(bytes);
+    }
+
+    function parseBets(text) {
+      const bets = [];
+      for (const line of text.trim().split("\n")) {
+        if (!line) continue;
+        const [type, first, second, third] = line.split("\t");
+        if (type === "B") bets.push({ id: Number(first), createdAt: decodeHex(second), belief: decodeHex(third), outcomes: [] });
+        if (type === "O") bets.at(-1)?.outcomes.push({ name: decodeHex(first), probability: Number(second) });
+      }
+      return bets;
+    }
+
+    function displayDate(value) {
+      const date = new Date(value);
+      return Number.isNaN(date.valueOf()) ? "Saved" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
+    }
+
+    async function loadSavedBets() {
+      try {
+        const response = await fetch("/api/bets");
+        if (!response.ok) throw new Error(await response.text());
+        const bets = parseBets(await response.text());
+        savedCount.textContent = `${bets.length} ${bets.length === 1 ? "bet" : "bets"}`;
+        if (!bets.length) {
+          savedList.innerHTML = '<span class="saved-empty">Your saved bets will appear here.</span>';
+          return;
+        }
+        savedList.replaceChildren(...bets.map((bet) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "saved-item";
+          const belief = document.createElement("strong");
+          belief.textContent = bet.belief;
+          const date = document.createElement("span");
+          date.textContent = displayDate(bet.createdAt);
+          button.append(belief, date);
+          button.addEventListener("click", () => openSavedBet(bet.id));
+          return button;
+        }));
+      } catch (error) {
+        savedCount.textContent = "Unavailable";
+        savedList.innerHTML = '<span class="saved-empty">Could not load saved bets. Refresh to try again.</span>';
+      }
+    }
+
+    async function openSavedBet(id) {
+      try {
+        const response = await fetch(`/api/bets/${id}`);
+        if (!response.ok) throw new Error(await response.text());
+        const [bet] = parseBets(await response.text());
+        beliefInput.value = bet.belief;
+        list.replaceChildren();
+        for (const outcome of bet.outcomes) addOutcome(outcome.name, outcome.probability);
+        update();
+        renderTree(true, readOutcomes());
+        document.querySelector("#workspace")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      } catch (error) {
+        saveError.textContent = "Could not open this saved bet. Please try again.";
+        saveError.style.display = "block";
+      }
+    }
+
     document.querySelector("#add-outcome").addEventListener("click", () => addOutcome());
     beliefInput.addEventListener("input", update);
     form.addEventListener("input", update);
-    form.addEventListener("submit", (event) => {
+    form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (!createButton.disabled) renderTree(true);
+      if (createButton.disabled) return;
+      saveError.style.display = "none";
+      createButton.disabled = true;
+      createButton.firstChild.textContent = "Saving… ";
+      const formData = new URLSearchParams({ belief: beliefInput.value.trim() });
+      readOutcomes().forEach((outcome, index) => {
+        formData.set(`outcome_${index}`, outcome.name);
+        formData.set(`probability_${index}`, outcome.probability);
+      });
+      try {
+        const response = await fetch("/api/bets", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: formData });
+        if (!response.ok) throw new Error(await response.text());
+        renderTree(true);
+        await loadSavedBets();
+        createButton.firstChild.textContent = "Saved · save another copy ";
+      } catch (error) {
+        saveError.textContent = error.message || "Could not save this bet. Please try again.";
+        saveError.style.display = "block";
+        createButton.firstChild.textContent = "Save this bet ";
+      } finally {
+        update();
+      }
     });
     addOutcome("It happens", 50);
     addOutcome("It doesn’t happen", 50);
+    loadSavedBets();
   </script>
 </body>
 </html>
