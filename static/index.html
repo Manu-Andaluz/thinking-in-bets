@@ -25,6 +25,7 @@
     }
 
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
       min-width: 320px;
       margin: 0;
@@ -161,6 +162,33 @@
     .preview-foot { display: flex; justify-content: space-between; padding-top: 15px; color: #98a29d; border-top: 1px solid #e4e9e4; font-size: 10px; }
     .foot-note { display: flex; align-items: center; gap: 6px; }
     .foot-note svg { color: #70937d; }
+    .model-nav { display:flex; justify-content:center; gap:6px; margin:22px auto 0; }
+    .model-tab { padding:9px 15px; color:#667674; background:transparent; border:1px solid transparent; border-radius:8px; font-size:12px; }
+    .model-tab.active { color:var(--green-dark); background:#e6efe8; border-color:#d4e2d7; font-weight:700; }
+    .backcast-workspace { display:grid; grid-template-columns:minmax(310px,.84fr) minmax(440px,1.16fr); min-height:530px; overflow:hidden; background:var(--paper); border:1px solid rgb(71 104 87 / 12%); border-radius:18px; box-shadow:var(--shadow); animation:rise .4s ease both; }
+    .backcast-editor { padding:30px; border-right:1px solid var(--line); }
+    .date-input { width:100%; height:42px; padding:0 11px; color:var(--ink); background:#fff; border:1px solid #d7dfda; border-radius:8px; font:inherit; font-size:13px; }
+    .backcast-step-list { display:grid; gap:8px; }
+    .backcast-step-row { display:grid; grid-template-columns:26px 1fr; gap:8px; align-items:start; }
+    .step-index { display:grid; width:25px; height:25px; place-items:center; margin-top:6px; color:var(--green); background:#e9f1eb; border-radius:50%; font-family:Georgia,serif; font-size:12px; }
+    .step-edit { min-height:68px; padding:9px 10px; font-size:12px; }
+    .step-tools { display:flex; grid-column:2; align-items:center; gap:7px; margin-top:-5px; }
+    .step-tool { padding:3px 6px; color:#668875; background:transparent; border:0; border-radius:5px; font-size:10px; }
+    .step-tool:hover:not(:disabled) { background:#edf3ed; }
+    .step-tool:disabled { opacity:.35; cursor:not-allowed; }
+    .step-tool.remove { margin-left:auto; color:#9d492e; }
+    .backcast-preview { padding:30px; background:linear-gradient(150deg,#fbfcf9,#f5f8f3); }
+    .timeline { display:flex; max-width:480px; flex-direction:column; align-items:stretch; margin:27px auto; }
+    .timeline-node { padding:13px 16px; background:#fff; border:1px solid #dfe7e0; border-radius:10px; box-shadow:0 5px 14px rgb(49 71 58 / 4%); }
+    .timeline-node.future { color:#fff; background:var(--green-dark); border-color:var(--green-dark); }
+    .timeline-node.present { color:#50625b; background:#edf3ed; border-style:dashed; box-shadow:none; text-align:center; }
+    .timeline-label { margin-bottom:5px; color:#809087; font-size:9px; font-weight:750; letter-spacing:.12em; text-transform:uppercase; }
+    .future .timeline-label { color:#b5d3c2; }
+    .timeline-text { font-family:Georgia,serif; font-size:15px; line-height:1.4; overflow-wrap:anywhere; }
+    .timeline-link { display:grid; min-height:43px; place-items:center; color:#77927e; font-size:10px; }
+    .timeline-link::before { content:"↓"; display:block; margin-bottom:2px; font-size:20px; line-height:18px; }
+    .timeline-meta { color:#87938d; font-size:10px; }
+    .backcast-error { display:none; margin:9px 0 0; color:#9d492e; font-size:11px; }
     footer { padding: 21px 0 0; color: #89948e; text-align: center; font-size: 11px; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
     @keyframes rise { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: translateY(0); } }
@@ -171,6 +199,8 @@
       .workspace { grid-template-columns: 1fr; }
       .editor { border-right: 0; border-bottom: 1px solid var(--line); }
       .preview { min-height: 480px; }
+      .backcast-workspace { grid-template-columns:1fr; }
+      .backcast-editor { border-right:0; border-bottom:1px solid var(--line); }
     }
     @media (max-width: 520px) {
       .shell { padding: 0 12px 25px; }
@@ -188,6 +218,7 @@
       .outcome-name { font-size: 10px; }
       .belief-node { min-height: 90px; padding: 16px 19px; }
       .belief-text { font-size: 15px; }
+      .backcast-editor,.backcast-preview { padding:22px 17px; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
@@ -203,17 +234,18 @@
         </span>
         <span>Thinking Bets</span>
       </div>
-      <span class="model-tag">Decision journal · Standard Bet</span>
+      <span class="model-tag" id="model-tag">Decision journal · Standard Bet</span>
     </header>
 
     <main>
+      <nav class="model-nav" aria-label="Mental models"><button type="button" class="model-tab active" data-model="bets" aria-pressed="true">Standard Bets</button><button type="button" class="model-tab" data-model="backcasts" aria-pressed="false">Backcasting</button></nav>
       <section class="intro" aria-labelledby="page-title">
         <div class="eyebrow">Make room for uncertainty</div>
         <h1 id="page-title">What do you believe?</h1>
-        <p>Turn a hunch into a clear forecast. Name the possible outcomes and give each one a chance.</p>
+        <p id="page-description">Turn a hunch into a clear forecast. Name the possible outcomes and give each one a chance.</p>
       </section>
 
-      <section class="saved-section" aria-labelledby="saved-heading">
+      <section class="saved-section" id="bets-saved" aria-labelledby="saved-heading">
         <div class="saved-head"><span class="saved-title" id="saved-heading">Your saved bets</span><span class="saved-count" id="saved-count">Loading…</span></div>
         <div class="saved-list" id="saved-list"><span class="saved-empty">Loading your decision history…</span></div>
       </section>
@@ -257,6 +289,31 @@
           <div class="preview-foot"><span class="foot-note"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 14s5-2.4 5-6.7V3.5L8 1.8 3 3.5v3.8C3 11.6 8 14 8 14Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="m5.8 7.8 1.5 1.5 3-3.1" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Every possibility gets a place</span><span>Probabilities · 100%</span></div>
         </section>
       </section>
+      <section class="saved-section" id="backcasts-saved" aria-labelledby="backcasts-heading" hidden>
+        <div class="saved-head"><span class="saved-title" id="backcasts-heading">Your Backcasting plans</span><span class="saved-count" id="backcast-count">Loading…</span></div>
+        <div class="saved-list" id="backcast-list"><span class="saved-empty">Loading your plans…</span></div>
+      </section>
+      <section class="backcast-workspace" id="backcast-workspace" aria-label="Create a Backcasting plan" hidden>
+        <form class="backcast-editor" id="backcast-form" novalidate>
+          <div class="panel-heading"><span class="step" aria-hidden="true">01</span><h2>Describe the future</h2><button type="button" class="add-button" id="new-backcast" hidden>New plan</button></div>
+          <label class="field-label" for="future">Your desired future</label>
+          <textarea id="future" maxlength="280" placeholder="What do you want to be true?" required></textarea>
+          <p class="hint">State the outcome you want to reach. This plan helps explore the route, not its likelihood.</p>
+          <label class="field-label" for="target-date">Target date</label>
+          <input class="date-input" id="target-date" type="date" required>
+          <div class="outcome-head" style="margin-top:25px"><span class="field-label">Work backward</span></div>
+          <p class="hint outcome-hint">Add the conditions or steps in order, from the future back toward today.</p>
+          <div class="backcast-step-list" id="backcast-step-list"></div>
+          <button class="add-button" type="button" id="add-backcast-step">＋ Add a step</button>
+          <button class="create-button" id="save-backcast" type="submit">Save this plan</button>
+          <p class="backcast-error" id="backcast-error" role="alert"></p>
+        </form>
+        <section class="backcast-preview" aria-labelledby="backcast-preview-heading">
+          <div class="preview-head"><div><div class="preview-title" id="backcast-preview-heading">Path from future to present</div></div><span class="timeline-meta" id="backcast-target-preview"></span></div>
+          <div class="timeline" id="timeline-preview"></div>
+          <div class="preview-foot"><span class="foot-note">Each connection shows the preceding condition</span><span>Future → present</span></div>
+        </section>
+      </section>
       <footer>A good bet makes uncertainty easier to see.</footer>
     </main>
   </div>
@@ -290,6 +347,131 @@
     let betShown = false;
     let selectedBet = null;
     let nextNodeId = 1;
+    let selectedBackcast = null;
+    const backcastFuture = document.querySelector("#future");
+    const backcastDate = document.querySelector("#target-date");
+    const backcastSteps = document.querySelector("#backcast-step-list");
+
+    function switchModel(model) {
+      const bets = model === "bets";
+      document.querySelectorAll(".model-tab").forEach((tab) => {
+        const active = tab.dataset.model === model;
+        tab.classList.toggle("active", active);
+        tab.setAttribute("aria-pressed", String(active));
+      });
+      document.querySelector("#model-tag").textContent = bets ? "Decision journal · Standard Bet" : "Decision journal · Backcasting";
+      document.querySelector("#page-title").textContent = bets ? "What do you believe?" : "What future do you want?";
+      document.querySelector("#page-description").textContent = bets ? "Turn a hunch into a clear forecast. Name the possible outcomes and give each one a chance." : "Name a desired future, then trace the conditions that would need to come before it.";
+      document.querySelector("#bets-saved").hidden = !bets;
+      document.querySelector("#workspace").hidden = !bets;
+      document.querySelector("#backcasts-saved").hidden = bets;
+      document.querySelector("#backcast-workspace").hidden = bets;
+    }
+
+    function addBackcastStep(value = "", focus = true) {
+      if (backcastSteps.children.length >= 30) return;
+      const row = document.createElement("div");
+      row.className = "backcast-step-row";
+      const index = document.createElement("span");
+      index.className = "step-index";
+      const input = document.createElement("textarea");
+      input.className = "step-edit";
+      input.maxLength = 300;
+      input.placeholder = "What needs to happen before the future above?";
+      input.value = value;
+      input.setAttribute("aria-label", "Backward step");
+      const tools = document.createElement("div");
+      tools.className = "step-tools";
+      const up = document.createElement("button");
+      up.type = "button"; up.className = "step-tool"; up.textContent = "↑ Move up";
+      up.addEventListener("click", () => { const previous = row.previousElementSibling; if (previous) backcastSteps.insertBefore(row, previous); updateBackcast(); });
+      const down = document.createElement("button");
+      down.type = "button"; down.className = "step-tool"; down.textContent = "↓ Move down";
+      down.addEventListener("click", () => { const next = row.nextElementSibling; if (next) backcastSteps.insertBefore(next, row); updateBackcast(); });
+      const remove = document.createElement("button");
+      remove.type = "button"; remove.className = "step-tool remove"; remove.textContent = "Remove";
+      remove.addEventListener("click", () => { row.remove(); updateBackcast(); });
+      tools.append(up, down, remove);
+      row.append(index, input, tools);
+      input.addEventListener("input", updateBackcast);
+      backcastSteps.append(row);
+      updateBackcast();
+      if (focus) input.focus();
+    }
+
+    function updateBackcast() {
+      const rows = [...backcastSteps.children];
+      rows.forEach((row, index) => {
+        row.querySelector(".step-index").textContent = String(index + 1);
+        row.querySelector(".step-edit").setAttribute("aria-label", `Backward step ${index + 1}`);
+        row.querySelector(".step-tool").disabled = index === 0;
+        row.querySelectorAll(".step-tool")[1].disabled = index === rows.length - 1;
+      });
+      const future = backcastFuture.value.trim();
+      const date = backcastDate.value;
+      const values = rows.map((row) => row.querySelector(".step-edit").value.trim());
+      const timeline = document.querySelector("#timeline-preview");
+      const nodes = [];
+      function node(label, text, kind = "") {
+        const card = document.createElement("div"); card.className = `timeline-node ${kind}`.trim();
+        const heading = document.createElement("div"); heading.className = "timeline-label"; heading.textContent = label;
+        const body = document.createElement("div"); body.className = "timeline-text"; body.textContent = text;
+        card.append(heading, body); return card;
+      }
+      if (future) nodes.push(node("Desired future", future, "future"));
+      values.forEach((value, index) => { if (value) nodes.push(node(`Earlier condition · ${index + 1}`, value)); });
+      nodes.push(node("Starting point", "Today", "present"));
+      const timelineItems = [];
+      nodes.forEach((card, index) => { if (index > 0) { const link = document.createElement("div"); link.className = "timeline-link"; link.textContent = "must be in place before"; timelineItems.push(link); } timelineItems.push(card); });
+      timeline.replaceChildren(...timelineItems);
+      document.querySelector("#backcast-target-preview").textContent = date ? `Target · ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`))}` : "Target date not set";
+      const valid = future.length > 0 && date && rows.length > 0 && values.every(Boolean);
+      document.querySelector("#save-backcast").disabled = !valid;
+    }
+
+    function parseBackcasts(text) {
+      const plans = [];
+      for (const line of text.trim().split("\n")) {
+        if (!line) continue;
+        const [type, id, created, future, date] = line.split("\t");
+        if (type === "P") plans.push({ id: Number(id), createdAt: decodeHex(created), future: decodeHex(future), targetDate: decodeHex(date), steps: [] });
+        else if (type === "S") plans.at(-1)?.steps.push(decodeHex(id));
+      }
+      return plans;
+    }
+
+    async function loadBackcasts() {
+      const target = document.querySelector("#backcast-list");
+      const count = document.querySelector("#backcast-count");
+      try {
+        const response = await fetch("/api/backcasts");
+        if (!response.ok) throw new Error(await response.text());
+        const plans = parseBackcasts(await response.text());
+        count.textContent = `${plans.length} ${plans.length === 1 ? "plan" : "plans"}`;
+        if (!plans.length) { target.innerHTML = '<span class="saved-empty">Your saved plans will appear here.</span>'; return; }
+        target.replaceChildren(...plans.map((plan) => {
+          const button = document.createElement("button"); button.type = "button"; button.className = "saved-item";
+          const future = document.createElement("strong"); future.textContent = plan.future;
+          const meta = document.createElement("span"); meta.textContent = `Target ${plan.targetDate} · ${plan.steps.length} ${plan.steps.length === 1 ? "step" : "steps"}`;
+          button.append(future, meta); button.addEventListener("click", () => openBackcast(plan.id)); return button;
+        }));
+        return plans;
+      } catch (_) { count.textContent = "Unavailable"; target.innerHTML = '<span class="saved-empty">Could not load saved plans. Refresh to try again.</span>'; return []; }
+    }
+
+    async function openBackcast(id) {
+      const error = document.querySelector("#backcast-error");
+      try {
+        const response = await fetch(`/api/backcasts/${id}`);
+        if (!response.ok) throw new Error(await response.text());
+        const [plan] = parseBackcasts(await response.text());
+        backcastFuture.value = plan.future; backcastDate.value = plan.targetDate; backcastSteps.replaceChildren();
+        plan.steps.forEach((step) => addBackcastStep(step, false));
+        selectedBackcast = plan.id; document.querySelector("#new-backcast").hidden = false;
+        document.querySelector("#save-backcast").textContent = "Save changes"; updateBackcast();
+        document.querySelector("#backcast-workspace").scrollIntoView({ behavior: "smooth", block: "start" });
+      } catch (_) { error.textContent = "Could not open this saved plan. Please try again."; error.style.display = "block"; }
+    }
 
     function addOutcome(name = "", probability = "50", parentKey = "", focus = true) {
       const row = template.content.firstElementChild.cloneNode(true);
@@ -496,6 +678,32 @@
     }
 
     document.querySelector("#add-outcome").addEventListener("click", () => addOutcome());
+    document.querySelectorAll(".model-tab").forEach((tab) => tab.addEventListener("click", () => switchModel(tab.dataset.model)));
+    document.querySelector("#add-backcast-step").addEventListener("click", () => addBackcastStep());
+    backcastFuture.addEventListener("input", updateBackcast);
+    backcastDate.addEventListener("input", updateBackcast);
+    document.querySelector("#new-backcast").addEventListener("click", () => {
+      selectedBackcast = null; backcastFuture.value = ""; backcastDate.value = ""; backcastSteps.replaceChildren();
+      document.querySelector("#new-backcast").hidden = true; document.querySelector("#backcast-error").style.display = "none";
+      document.querySelector("#save-backcast").textContent = "Save this plan"; addBackcastStep();
+    });
+    document.querySelector("#backcast-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const save = document.querySelector("#save-backcast");
+      if (save.disabled) return;
+      const error = document.querySelector("#backcast-error"); error.style.display = "none"; save.disabled = true; save.textContent = "Saving…";
+      const data = new URLSearchParams({ future: backcastFuture.value.trim(), target_date: backcastDate.value });
+      [...backcastSteps.querySelectorAll(".step-edit")].forEach((step, index) => data.set(`step_${index}`, step.value.trim()));
+      try {
+        const creating = selectedBackcast == null;
+        const response = await fetch(creating ? "/api/backcasts" : `/api/backcasts/${selectedBackcast}`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: data });
+        if (!response.ok) throw new Error(await response.text());
+        const plans = await loadBackcasts();
+        if (creating && plans.length) selectedBackcast = plans[0].id;
+        save.textContent = creating ? "Saved · save another copy" : "Changes saved";
+      } catch (failure) { error.textContent = failure.message || "Could not save this plan. Please try again."; error.style.display = "block"; save.textContent = selectedBackcast == null ? "Save this plan" : "Save changes"; }
+      finally { updateBackcast(); }
+    });
     document.querySelector("#new-bet").addEventListener("click", () => {
       selectedBet = null;
       beliefInput.value = "";
@@ -537,7 +745,10 @@
     });
     addOutcome("It happens", 50);
     addOutcome("It doesn’t happen", 50);
+    addBackcastStep("", false);
+    document.querySelector("#target-date").min = new Date().toISOString().slice(0, 10);
     loadSavedBets();
+    loadBackcasts();
   </script>
 </body>
 </html>

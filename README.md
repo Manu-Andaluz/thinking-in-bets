@@ -6,7 +6,7 @@ A personal decision-making tool inspired by Annie Duke’s *Thinking in Bets*. I
 
 The first release focuses on **Standard Bets**: record a belief, define mutually exclusive possible outcomes, assign probabilities that total 100%, and view the forecast as a simple one-level tree. Bets can be saved and revisited.
 
-Backcasting and other mental models are future work. They may use their own visual forms within the same broader decision environment.
+Backcasting has a separate view for tracing a desired future backward through the conditions needed to reach it. Other mental models may use their own visual forms within the same broader decision environment.
 
 ## Run locally
 

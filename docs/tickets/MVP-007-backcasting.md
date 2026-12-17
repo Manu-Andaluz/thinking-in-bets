@@ -1,6 +1,6 @@
 # MVP-007: Create Backcasting plans
 
-**Status:** Backlog  
+**Status:** Done
 **Type:** Feature
 
 ## User story
@@ -19,3 +19,10 @@ As Manuel, I want to describe a desired future and work backward through the con
 
 - This is a separate mental model beyond MVP 1, which implements Standard Bets only.
 - A plan does not automatically become a bet or claim that its desired future is likely.
+
+## Implementation notes
+
+- Added a Backcasting view separate from Standard Bets, with a desired future, target date, and an ordered chain of conditions from the future toward today.
+- Added controls to edit, reorder, add, and remove steps, plus a connected timeline preview that updates as the plan changes.
+- Added independent SQLite tables and API routes for creating, updating, browsing, and reopening Backcasting plans. Existing Standard Bet records remain separate.
+- Verified with `cargo fmt --check`, `cargo check`, `cargo build`, `cargo test`, `node --check` for the inline browser script, and an HTTP smoke check for creation, browsing, reopening, updating, order preservation, and invalid-date rejection. Reviewed the Backcasting screen and live preview in a browser.

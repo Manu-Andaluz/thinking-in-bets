@@ -55,6 +55,14 @@ struct Bet {
     belief: String,
     outcomes: Vec<Outcome>,
 }
+#[derive(Debug)]
+struct BackcastPlan {
+    id: i64,
+    created_at: String,
+    future: String,
+    target_date: String,
+    steps: Vec<String>,
+}
 
 fn main() -> std::io::Result<()> {
     let address =
@@ -98,7 +106,7 @@ fn initialize_database(path: &str) -> Result<(), String> {
             .map_err(|error| format!("Could not create database directory: {error}"))?;
     }
     let db = open_database(path)?;
-    let sql = CString::new("PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS bets (id INTEGER PRIMARY KEY, belief TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))); CREATE TABLE IF NOT EXISTS outcomes (id INTEGER PRIMARY KEY, bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE, name TEXT NOT NULL, probability INTEGER NOT NULL CHECK(probability BETWEEN 0 AND 100), parent_id INTEGER REFERENCES outcomes(id) ON DELETE CASCADE); CREATE INDEX IF NOT EXISTS outcomes_bet_id ON outcomes(bet_id);").unwrap();
+    let sql = CString::new("PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS bets (id INTEGER PRIMARY KEY, belief TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))); CREATE TABLE IF NOT EXISTS outcomes (id INTEGER PRIMARY KEY, bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE, name TEXT NOT NULL, probability INTEGER NOT NULL CHECK(probability BETWEEN 0 AND 100), parent_id INTEGER REFERENCES outcomes(id) ON DELETE CASCADE); CREATE INDEX IF NOT EXISTS outcomes_bet_id ON outcomes(bet_id); CREATE TABLE IF NOT EXISTS backcast_plans (id INTEGER PRIMARY KEY, future TEXT NOT NULL, target_date TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))); CREATE TABLE IF NOT EXISTS backcast_steps (id INTEGER PRIMARY KEY, plan_id INTEGER NOT NULL REFERENCES backcast_plans(id) ON DELETE CASCADE, position INTEGER NOT NULL, description TEXT NOT NULL); CREATE INDEX IF NOT EXISTS backcast_steps_plan_id ON backcast_steps(plan_id, position);").unwrap();
     let result = unsafe {
         sqlite3_exec(
             db,
@@ -309,6 +317,178 @@ fn read_bets(path: &str, only_id: Option<i64>) -> Result<Vec<Bet>, String> {
         sqlite3_close(db);
     }
     Ok(bets)
+}
+
+fn save_backcast(
+    path: &str,
+    id: Option<i64>,
+    future: &str,
+    target_date: &str,
+    steps: &[String],
+) -> Result<(), String> {
+    let db = open_database(path)?;
+    let mut sql = String::from("PRAGMA foreign_keys = ON; BEGIN;");
+    if let Some(id) = id {
+        sql.push_str(&format!("UPDATE backcast_plans SET future={}, target_date={} WHERE id={id}; DELETE FROM backcast_steps WHERE plan_id={id};", sql_quote(future), sql_quote(target_date)));
+    } else {
+        sql.push_str(&format!(
+            "INSERT INTO backcast_plans (future, target_date) VALUES ({}, {});",
+            sql_quote(future),
+            sql_quote(target_date)
+        ));
+    }
+    for (position, step) in steps.iter().enumerate() {
+        let plan_id = id
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| "(SELECT max(id) FROM backcast_plans)".into());
+        sql.push_str(&format!("INSERT INTO backcast_steps (plan_id, position, description) VALUES ({plan_id}, {position}, {});", sql_quote(step)));
+    }
+    sql.push_str("COMMIT;");
+    let sql = CString::new(sql).map_err(|_| "Invalid Backcasting text".to_owned())?;
+    let result = unsafe {
+        sqlite3_exec(
+            db,
+            sql.as_ptr(),
+            None,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    unsafe {
+        sqlite3_close(db);
+    }
+    if result == SQLITE_OK {
+        Ok(())
+    } else {
+        Err(format!(
+            "Could not save Backcasting plan (SQLite code {result})"
+        ))
+    }
+}
+
+fn read_backcasts(path: &str, only_id: Option<i64>) -> Result<Vec<BackcastPlan>, String> {
+    let db = open_database(path)?;
+    let sql = match only_id {
+        Some(id) => format!("SELECT p.id, p.created_at, p.future, p.target_date, s.description FROM backcast_plans p LEFT JOIN backcast_steps s ON s.plan_id=p.id WHERE p.id={id} ORDER BY p.id DESC, s.position ASC"),
+        None => "SELECT p.id, p.created_at, p.future, p.target_date, s.description FROM backcast_plans p LEFT JOIN backcast_steps s ON s.plan_id=p.id ORDER BY p.id DESC, s.position ASC".to_owned(),
+    };
+    let sql = CString::new(sql).unwrap();
+    let mut statement = std::ptr::null_mut();
+    let prepared =
+        unsafe { sqlite3_prepare_v2(db, sql.as_ptr(), -1, &mut statement, std::ptr::null_mut()) };
+    if prepared != SQLITE_OK {
+        unsafe {
+            sqlite3_close(db);
+        }
+        return Err(format!(
+            "Could not read Backcasting plans (SQLite code {prepared})"
+        ));
+    }
+    let mut plans: Vec<BackcastPlan> = Vec::new();
+    loop {
+        if unsafe { sqlite3_step(statement) } != SQLITE_ROW {
+            break;
+        }
+        let id = column(statement, 0).parse().unwrap_or_default();
+        if plans.last().is_none_or(|plan| plan.id != id) {
+            plans.push(BackcastPlan {
+                id,
+                created_at: column(statement, 1),
+                future: column(statement, 2),
+                target_date: column(statement, 3),
+                steps: Vec::new(),
+            });
+        }
+        let step = column(statement, 4);
+        if !step.is_empty() {
+            plans.last_mut().unwrap().steps.push(step);
+        }
+    }
+    unsafe {
+        sqlite3_finalize(statement);
+        sqlite3_close(db);
+    }
+    Ok(plans)
+}
+
+fn encode_backcasts(plans: &[BackcastPlan]) -> String {
+    let mut response = String::new();
+    for plan in plans {
+        response.push_str(&format!(
+            "P\t{}\t{}\t{}\t{}\n",
+            plan.id,
+            hex(&plan.created_at),
+            hex(&plan.future),
+            hex(&plan.target_date)
+        ));
+        for step in &plan.steps {
+            response.push_str(&format!("S\t{}\n", hex(step)));
+        }
+    }
+    response
+}
+
+fn parse_backcast_form(body: &str) -> Result<(String, String, Vec<String>), String> {
+    let mut future = String::new();
+    let mut target_date = String::new();
+    let mut steps = Vec::new();
+    for field in body.split('&').filter(|field| !field.is_empty()) {
+        let (key, value) = field.split_once('=').unwrap_or((field, ""));
+        let key = url_decode(key)?;
+        let value = url_decode(value)?;
+        if key == "future" {
+            future = value;
+        } else if key == "target_date" {
+            target_date = value;
+        } else if let Some(index) = key
+            .strip_prefix("step_")
+            .and_then(|value| value.parse::<usize>().ok())
+        {
+            if index >= 100 {
+                return Err("Too many steps".into());
+            }
+            steps.resize(index + 1, String::new());
+            steps[index] = value;
+        }
+    }
+    let future = future.trim().to_owned();
+    if future.is_empty() || future.len() > 280 {
+        return Err("Desired future must contain 1 to 280 characters".into());
+    }
+    if target_date.len() != 10
+        || !target_date.as_bytes().get(4).is_some_and(|b| *b == b'-')
+        || !target_date.as_bytes().get(7).is_some_and(|b| *b == b'-')
+        || !target_date
+            .chars()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+    {
+        return Err("Choose a valid target date".into());
+    }
+    let year: u16 = target_date[0..4].parse().unwrap_or_default();
+    let month: u8 = target_date[5..7].parse().unwrap_or_default();
+    let day: u8 = target_date[8..10].parse().unwrap_or_default();
+    let leap_year = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap_year => 29,
+        2 => 28,
+        _ => 0,
+    };
+    if day == 0 || day > days_in_month {
+        return Err("Choose a valid target date".into());
+    }
+    if steps.is_empty() || steps.len() > 30 {
+        return Err("Add between 1 and 30 steps".into());
+    }
+    for step in &mut steps {
+        *step = step.trim().to_owned();
+        if step.is_empty() || step.len() > 300 {
+            return Err("Each step must contain 1 to 300 characters".into());
+        }
+    }
+    Ok((future, target_date, steps))
 }
 
 fn hex(value: &str) -> String {
@@ -636,6 +816,122 @@ fn handle_connection(mut stream: TcpStream, database: &str) -> std::io::Result<(
                     "404 Not Found",
                     "text/plain; charset=utf-8",
                     "Saved bet not found",
+                ),
+            }
+        }
+        ("GET", "/api/backcasts") => match read_backcasts(database, None) {
+            Ok(plans) => respond(
+                &mut stream,
+                "200 OK",
+                "text/plain; charset=utf-8",
+                &encode_backcasts(&plans),
+            ),
+            Err(error) => respond(
+                &mut stream,
+                "500 Internal Server Error",
+                "text/plain; charset=utf-8",
+                &error,
+            ),
+        },
+        ("GET", _) if route.starts_with("/api/backcasts/") => {
+            let id = route
+                .trim_start_matches("/api/backcasts/")
+                .parse::<i64>()
+                .ok();
+            match id.map(|id| read_backcasts(database, Some(id))) {
+                Some(Ok(plans)) if !plans.is_empty() => respond(
+                    &mut stream,
+                    "200 OK",
+                    "text/plain; charset=utf-8",
+                    &encode_backcasts(&plans),
+                ),
+                Some(Ok(_)) | None => respond(
+                    &mut stream,
+                    "404 Not Found",
+                    "text/plain; charset=utf-8",
+                    "Backcasting plan not found",
+                ),
+                Some(Err(error)) => respond(
+                    &mut stream,
+                    "500 Internal Server Error",
+                    "text/plain; charset=utf-8",
+                    &error,
+                ),
+            }
+        }
+        ("POST", "/api/backcasts") => match parse_backcast_form(&body) {
+            Ok((future, target_date, steps)) => {
+                match save_backcast(database, None, &future, &target_date, &steps) {
+                    Ok(()) => respond(
+                        &mut stream,
+                        "201 Created",
+                        "text/plain; charset=utf-8",
+                        "saved",
+                    ),
+                    Err(error) => respond(
+                        &mut stream,
+                        "500 Internal Server Error",
+                        "text/plain; charset=utf-8",
+                        &error,
+                    ),
+                }
+            }
+            Err(error) => respond(
+                &mut stream,
+                "400 Bad Request",
+                "text/plain; charset=utf-8",
+                &error,
+            ),
+        },
+        ("POST", _) if route.starts_with("/api/backcasts/") => {
+            let id = route
+                .trim_start_matches("/api/backcasts/")
+                .parse::<i64>()
+                .ok();
+            match (id, parse_backcast_form(&body)) {
+                (Some(id), Ok((future, target_date, steps))) => {
+                    match read_backcasts(database, Some(id)) {
+                        Ok(plans) if !plans.is_empty() => {
+                            match save_backcast(database, Some(id), &future, &target_date, &steps) {
+                                Ok(()) => respond(
+                                    &mut stream,
+                                    "200 OK",
+                                    "text/plain; charset=utf-8",
+                                    "saved",
+                                ),
+                                Err(error) => respond(
+                                    &mut stream,
+                                    "500 Internal Server Error",
+                                    "text/plain; charset=utf-8",
+                                    &error,
+                                ),
+                            }
+                        }
+                        Ok(_) => respond(
+                            &mut stream,
+                            "404 Not Found",
+                            "text/plain; charset=utf-8",
+                            "Backcasting plan not found",
+                        ),
+                        Err(error) => respond(
+                            &mut stream,
+                            "500 Internal Server Error",
+                            "text/plain; charset=utf-8",
+                            &error,
+                        ),
+                    }
+                }
+                (_, Err(error)) => respond(
+                    &mut stream,
+                    "400 Bad Request",
+                    "text/plain; charset=utf-8",
+                    &error,
+                ),
+                _ => respond(
+                    &mut stream,
+                    "404 Not Found",
+                    "text/plain; charset=utf-8",
+                    "Backcasting plan not found",
                 ),
             }
         }
